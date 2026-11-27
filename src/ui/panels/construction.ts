@@ -175,10 +175,19 @@ export function constructionView(ctx: ConstructionViewContext): PanelView {
     const assigned = allocations.reduce((sum, entry) => sum + entry.factories, 0);
     const local = scope === "province";
     const area = text.area(local);
-    const kinds = local ? PROVINCE_BUILDING_KINDS : STATE_BUILDING_KINDS;
 
-    const buildings = html`<div class="deploy-head construction-step"><span>${text.buildStep}</span></div>
-        <div class="construction-icons" role="group" aria-label="${text.pick(area)}">${rawHtml(kinds.map((kind) => buildButton(state, kind, state.selected, selectedKind, text)).join(""))}</div>`;
+    const iconButtons = (list: readonly BuildingKind[]): string =>
+        list.map((kind) => buildButton(state, kind, state.selected, selectedKind, text)).join("");
+    const buildings = html`<div class="construction-picker" aria-label="${text.buildStep}">
+        <section class="construction-group">
+            <h3 class="construction-group-head">${text.tabsProvince}</h3>
+            <div class="construction-icons" role="group" aria-label="${text.pick(text.area(true))}">${rawHtml(iconButtons(PROVINCE_BUILDING_KINDS))}</div>
+        </section>
+        <section class="construction-group">
+            <h3 class="construction-group-head">${text.tabsState}</h3>
+            <div class="construction-icons" role="group" aria-label="${text.pick(text.area(false))}">${rawHtml(iconButtons(STATE_BUILDING_KINDS))}</div>
+        </section>
+    </div>`;
     const orderRows = queue.map((order, index) =>
         orderHtml(state, order, index, queue.length, allocations.find((entry) => entry.orderId === order.id)!, text)).join("");
     const orders = orderRows || html`<div class="empty-hint">${text.queueEmpty}</div>`;
@@ -186,15 +195,11 @@ export function constructionView(ctx: ConstructionViewContext): PanelView {
         ? html`<div class="empty-hint">${text.ended}</div>`
         : totals.idle === 0 ? html`<p class="construction-warning">${text.noIdle}</p>` : "";
 
-    const tabs = html`<div class="construction-tabs" role="tablist" aria-label="${text.tabsLabel}">
-        <button role="tab" id="construction-state-tab" aria-controls="construction-buildings" aria-selected="${scope === "state"}" data-action="construction-scope" data-mode="state" data-focus-key="scope-state" class="${scope === "state" ? "active" : ""}">${text.tabsState} <span>${text.tabsStateDetail}</span></button>
-        <button role="tab" id="construction-province-tab" aria-controls="construction-buildings" aria-selected="${scope === "province"}" data-action="construction-scope" data-mode="province" data-focus-key="scope-province" class="${scope === "province" ? "active" : ""}">${text.tabsProvince} <span>${text.tabsProvinceDetail}</span></button>
-    </div>`;
-    const head = `${panelHead({
+    const head = panelHead({
         title: text.title,
         help: { title: text.helpTitle, body: text.help },
         status: text.status(queue.length),
-    })}${tabs}`;
+    });
 
     return {
         head,
@@ -204,7 +209,7 @@ export function constructionView(ctx: ConstructionViewContext): PanelView {
             <div data-factory-host></div>
             <p class="micro-hint">${text.factoryHint}</p>
         </section>
-        <div id="construction-buildings" role="tabpanel" aria-labelledby="construction-${scope}-tab">${rawHtml(buildings)}</div>
+        <div id="construction-buildings">${rawHtml(buildings)}</div>
         <section class="construction-section construction-queue">
             <div class="deploy-head"><span>${text.queueTitle}</span><span>${assigned} / ${totals.idle} ${text.queueIdleLabel}</span></div>
             <p class="micro-hint">${text.queueHint}</p>

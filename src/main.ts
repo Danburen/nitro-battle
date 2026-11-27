@@ -43,8 +43,11 @@ let dragSite = -1;
 let dragSiteSince = 0;
 let lastAutoRecruit = 0;
 let autoRecruited = false;
+let dragGhost: HTMLElement | null = null;
 
 function resetDragState(): void {
+    dragGhost?.remove();
+    dragGhost = null;
     draggedKind = null;
     dragSite = -1;
     dragSiteSince = 0;
@@ -58,6 +61,14 @@ document.addEventListener("dragstart", (event) => {
     const button = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-drag-kind]");
     const kind = button ? Number(button.dataset.dragKind) : NaN;
     draggedKind = kind === 0 || kind === 1 || kind === 2 ? kind : null;
+    if (draggedKind !== null && button) {
+        // Drag the unit card itself instead of the browser's generic ghost.
+        const ghost = button.cloneNode(true) as HTMLElement;
+        ghost.classList.add("unit-drag-ghost");
+        document.body.appendChild(ghost);
+        event.dataTransfer?.setDragImage(ghost, 24, 14);
+        dragGhost = ghost;
+    }
     dragSite = -1;
     dragSiteSince = 0;
     lastAutoRecruit = 0;
@@ -307,6 +318,8 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
         onDeepZoom: (value) => renderer?.setDeepZoom(value),
         getColorMode: () => renderer?.getColorMode() ?? "gradient",
         getDeepZoom: () => renderer?.getDeepZoom() ?? 0.8,
+        onShowFps: (on) => renderer?.setShowFps(on),
+        getShowFps: () => renderer?.getShowFps() ?? false,
         onConstructionView: (kind) => renderer?.setConstructionView(kind),
         onClaimFocus: (stateId) => renderer?.setClaimFocus(stateId),
         onClaimsOverlay: (on) => renderer?.setClaimsOverlay(on),

@@ -35,9 +35,6 @@ export function snapshotState(state: GameState): Record<string, unknown> {
             strategic: nation.strategic,
             politicalPower: nation.politicalPower,
             stability: nation.stability,
-            overlord: nation.overlord ?? -1,
-            vassalType: nation.vassalType,
-            independence: nation.independence,
         })),
         armies: [...state.armies.values()].map((army) => ({
             id: army.id,

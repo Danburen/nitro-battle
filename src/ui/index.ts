@@ -17,23 +17,25 @@ import { GlobalTooltip } from "./tooltip.ts";
 import { BattleReport } from "./report/feed.ts";
 import { Briefing } from "./briefing.ts";
 import { IntelPanel } from "./panels/intel.ts";
-import { DeployPanel } from "./panels/deploy.ts";
+import { ArmyEditPanel, DeployPanel } from "./panels/deploy.ts";
 import { ConstructionPanel } from "./panels/construction.ts";
 import { PolicyPanel } from "./panels/policy.ts";
 import { DiplomacyPanel } from "./panels/diplomacy.ts";
 import { TradePanel } from "./panels/trade.ts";
 import { ExpansionPanel } from "./panels/expansion.ts";
+import { StatsPanel } from "./panels/stats.ts";
 import { showEndOverlay } from "./endOverlay.ts";
 import { handleDiplomacyAction, handleEconomyAction } from "./actions.ts";
 import { ConfirmDialog } from "./confirm.ts";
 import type { ConfirmSpec } from "./confirm.ts";
 import { MapLegend } from "./mapLegend.ts";
-import { setGameText } from "./text.ts";
+import { setGameHtml, setGameText } from "./text.ts";
 import { defaultHint } from "./layout.ts";
 import { t } from "../i18n/index.ts";
 import { clearActiveTokenContext, setActiveTokenContext } from "./tokenValues.ts";
+import { findPlayerRequest, pendingRequestsHtml, requestDialogBody, requestHoverText } from "./requests.ts";
 
-const TAB_IDS: readonly TabId[] = ["deploy", "construction", "policy", "diplomacy", "trade", "expansion"];
+const TAB_IDS: readonly TabId[] = ["deploy", "construction", "policy", "diplomacy", "trade", "expansion", "stats"];
 
 /** UI controller: event delegation, selection mode and refresh orchestration. */
 export class GameUI implements UIContext {
@@ -57,11 +59,13 @@ export class GameUI implements UIContext {
     readonly briefing: Briefing;
     private readonly intel: IntelPanel;
     private readonly deploy: DeployPanel;
+    private readonly armyEdit: ArmyEditPanel;
     private readonly construction: ConstructionPanel;
     private readonly policy: PolicyPanel;
     private readonly diplomacy: DiplomacyPanel;
     private readonly trade: TradePanel;
     private readonly expansion: ExpansionPanel;
+    private readonly stats: StatsPanel;
     private readonly confirmDialog: ConfirmDialog;
     private readonly legend: MapLegend;
 
@@ -76,6 +80,7 @@ export class GameUI implements UIContext {
     private readonly settingsBtn = document.querySelector<HTMLButtonElement>("#btn-settings") as HTMLButtonElement;
     private readonly settingsPop = document.querySelector<HTMLElement>("#settings-pop") as HTMLElement;
     private readonly claimBanner = document.querySelector<HTMLElement>("#claim-manage-banner") as HTMLElement;
+    private readonly topRequests = document.querySelector<HTMLElement>("#top-requests") as HTMLElement;
 
     constructor(engine: GameEngine, sound: SoundManager, callbacks: UICallbacks) {
         this.engine = engine;
@@ -105,6 +110,7 @@ export class GameUI implements UIContext {
         });
         this.intel = new IntelPanel(engine);
         this.deploy = new DeployPanel(engine);
+        this.armyEdit = new ArmyEditPanel(engine);
         this.construction = new ConstructionPanel(engine);
         this.policy = new PolicyPanel(engine);
         this.diplomacy = new DiplomacyPanel(engine, { toast: (message) => this.toast(message), sound: this.sound });
@@ -112,6 +118,7 @@ export class GameUI implements UIContext {
         this.expansion = new ExpansionPanel(engine, {
             focus: (stateId) => this.callbacks.onClaimFocus(stateId),
         });
+        this.stats = new StatsPanel(engine);
         this.confirmDialog = new ConfirmDialog(this.hud);
         this.legend = new MapLegend(document.querySelector<HTMLElement>("#map-legend") as HTMLElement);
 
@@ -192,6 +199,30 @@ export class GameUI implements UIContext {
         this.confirmDialog.show(spec);
     }
 
+    private renderPendingRequests(): void {
+        setGameHtml(this.topRequests, pendingRequestsHtml(this.engine.state));
+    }
+
+    /** Shared dialog for every pending request icon; ignoring it leaves the offer to expire. */
+    private openPendingRequest(requestId: number): void {
+        const state = this.engine.state;
+        const request = findPlayerRequest(state, requestId);
+        if (!request) return;
+        this.sound.play("select");
+        this.confirmDialog.show({
+            title: requestHoverText(state, request),
+            body: requestDialogBody(state, request),
+            confirmLabel: t("ui.topbar.requests.accept"),
+            cancelLabel: t("ui.topbar.requests.decline"),
+            onConfirm: () => {
+                this.dispatchAction("respond-request", { request: String(requestId), accept: "1" });
+            },
+            onCancel: () => {
+                this.dispatchAction("respond-request", { request: String(requestId), accept: "0" });
+            },
+        });
+    }
+
     /** Full synchronous refresh; used for direct UI actions that need an immediate result. */
     refresh(): void {
         this.cancelRefreshFrame();
@@ -239,17 +270,20 @@ export class GameUI implements UIContext {
     /** Housekeeping runs up front; panel renders are returned as individual slices. */
     private buildRefreshTasks(): (() => void)[] {
         // Briefing shows the map and one nation panel only; keep hidden HUD work off the frame.
-        if (this.briefing?.isActive()) return [() => this.topbar.render()];
+        if (this.briefing?.isActive()) return [() => this.topbar.render(), () => this.renderPendingRequests()];
         this.hud.classList.remove("command-mode");
 
         const tasks: (() => void)[] = [
             () => this.topbar.render(),
+            () => this.renderPendingRequests(),
             () => this.intel.render(this.mapMode),
         ];
         if (this.activeTab === "construction") tasks.push(() => this.construction.render());
+        if (this.activeTab === "stats") tasks.push(() => this.stats.render());
         tasks.push(
             () => this.renderLayers(),
             () => this.deploy.render(),
+            () => this.armyEdit.render(),
             () => this.policy.render(),
             () => this.diplomacy.render(),
             () => this.trade.render(),
@@ -458,6 +492,8 @@ export class GameUI implements UIContext {
         this.diplomacy.setHidden(tab !== "diplomacy");
         this.trade.setHidden(tab !== "trade");
         this.expansion.setHidden(tab !== "expansion");
+        this.stats.setHidden(tab !== "stats");
+        if (tab === "stats") this.stats.render();
         if (tab === "construction") this.changeMapMode(this.construction.scope);
         if (tab === "expansion") this.changeMapMode("state");
         if (tab !== "expansion") {
@@ -520,6 +556,12 @@ export class GameUI implements UIContext {
         threshold.value = String(deepZoom);
         threshold.disabled = colorMode === "uniform";
         setGameText(this.settingsPop.querySelector<HTMLElement>("#color-threshold-value")!, deepZoom.toFixed(2), "plain");
+        const fpsChoice = this.callbacks.getShowFps() ? "on" : "off";
+        for (const button of this.settingsPop.querySelectorAll<HTMLElement>("[data-fps]")) {
+            const active = button.dataset.fps === fpsChoice;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+        }
     }
 
     private readonly handleSettingsToggle = (): void => {
@@ -611,6 +653,11 @@ export class GameUI implements UIContext {
                 event.preventDefault();
                 this.confirmDialog.close();
             }
+            return;
+        }
+        if (this.feed.isOpen && event.key === "Escape") {
+            event.preventDefault();
+            this.feed.close();
             return;
         }
         if ((event.target as HTMLElement).dataset.action === "construction-scope" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -831,6 +878,11 @@ export class GameUI implements UIContext {
             if (collapsed !== this.dockCollapsed) this.dispatchAction("dock-toggle");
             return true;
         }
+        if (action === "selection-clear") {
+            this.engine.select(null);
+            this.sound.play("select");
+            return true;
+        }
         if (action === "layers-toggle") {
             this.layersCollapsed = !this.layersCollapsed;
             this.renderLayers();
@@ -855,6 +907,13 @@ export class GameUI implements UIContext {
             this.sound.play("select");
             this.renderLayers();
             this.syncMapLegend();
+            return true;
+        }
+        if (action === "fps-toggle") {
+            if (data.fps !== "on" && data.fps !== "off") return false;
+            this.callbacks.onShowFps(data.fps === "on");
+            this.sound.play("select");
+            this.syncSettings();
             return true;
         }
         if (action === "color-reset") {
@@ -891,6 +950,12 @@ export class GameUI implements UIContext {
                 this.trade.setTarget(nationId);
                 this.sound.play("select");
             }
+            return true;
+        }
+        if (action === "request-open") {
+            const requestId = Number(data.request);
+            if (!Number.isInteger(requestId)) return false;
+            this.openPendingRequest(requestId);
             return true;
         }
         if (action === "diplo-target") {
@@ -941,8 +1006,8 @@ export class GameUI implements UIContext {
             this.toast(result.message);
             return true;
         }
-        if (action === "feed-toggle") {
-            this.feed.toggle();
+        if (action === "report-close") {
+            this.feed.close();
             return true;
         }
         if (action === "policy") {

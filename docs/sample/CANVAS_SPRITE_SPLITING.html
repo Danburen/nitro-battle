@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>体素森林 · 第一版 + 视角高低</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0b1a1f; display:flex; justify-content:center; align-items:center; min-height:100vh; overflow:hidden; }
+  canvas { display:block; width:100vw; height:100vh; background:#1a2e35; image-rendering:pixelated; image-rendering:crisp-edges; cursor:grab; }
+  canvas:active { cursor:grabbing; }
+  .info { position:fixed; bottom:16px; left:16px; color:#a0c0b0; font-size:13px; background:#0b1a1fcc; padding:6px 14px; border-radius:20px; border:1px solid #2a4a3a; pointer-events:none; line-height:1.6; }
+</style>
+</head>
+<body>
+<canvas id="forestCanvas"></canvas>
+<div class="info">🌲 体素森林 · 左右拖拽旋转 · 上下拖拽/滚轮调视角高低</div>
+<script>
+(function() {
+    const canvas = document.getElementById('forestCanvas');
+    const ctx = canvas.getContext('2d');
+
+    // ---- 像素风设定 ----
+    const PIXEL_SIZE = 4;
+    const SLICE_COUNT = 18;
+    const SLICE_OFFSET = 1;
+
+    // ---- 全局旋转 ----
+    let globalAngle = 0.6;
+
+    // ---- 摄像机高度 (可调) ----
+    let camY = 10;
+    const CAM_Y_MIN = 15;
+    const CAM_Y_MAX = 350;
+
+    // ---- 树木数据 ----
+    const trees = [];
+    const TREE_COUNT = 100;
+    const WORLD_RADIUS = 380;
+    const BASE_SIZE = 20;
+
+    function generateTrees() {
+        trees.length = 0;
+        for (let i = 0; i < TREE_COUNT; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const radius = Math.random() * WORLD_RADIUS;
+            const x = Math.cos(angle) * radius;
+            const z = Math.sin(angle) * radius;
+
+            const hue = 90 + Math.random() * 40;
+            const sat = 45 + Math.random() * 35;
+            const lightBase = 25 + Math.random() * 20;
+            const heightScale = 0.7 + Math.random() * 0.7;
+
+            const slices = [];
+            const totalLayers = Math.floor(SLICE_COUNT * heightScale);
+            for (let layer = 0; layer < totalLayers; layer++) {
+                const sliceCanvas = document.createElement('canvas');
+                sliceCanvas.width = BASE_SIZE;
+                sliceCanvas.height = BASE_SIZE;
+                const sCtx = sliceCanvas.getContext('2d');
+                sCtx.imageSmoothingEnabled = false;
+
+                const layerNorm = layer / totalLayers;
+                const treeRadius = 6 * (1 - layerNorm * 0.8);
+                const cx = BASE_SIZE / 2;
+                const cy = BASE_SIZE / 2;
+
+                if (layer < 3) {
+                    sCtx.fillStyle = '#5a3e2b';
+                    sCtx.fillRect(cx - 1, cy - 2, 3, 3);
+                } else {
+                    const lightness = lightBase + layerNorm * 12;
+                    sCtx.fillStyle = `hsl(${hue}, ${sat}%, ${lightness}%)`;
+                    const radius2 = Math.floor(treeRadius);
+                    for (let dy = -radius2; dy <= radius2; dy++) {
+                        for (let dx = -radius2; dx <= radius2; dx++) {
+                            if (dx*dx + dy*dy <= radius2*radius2) {
+                                const skip = ((layer * 13 + dx * 7 + dy * 11) % 7 === 0) && (Math.abs(dx) + Math.abs(dy) > radius2 * 0.7);
+                                if (!skip) sCtx.fillRect(cx + dx, cy + dy, 1, 1);
+                            }
+                        }
+                    }
+                    for (let dy = -radius2; dy <= radius2; dy++) {
+                        for (let dx = -radius2; dx <= radius2; dx++) {
+                            if (dx*dx + dy*dy <= radius2*radius2) {
+                                if (dx < -1 && dy < -1 && Math.random() > 0.6) {
+                                    sCtx.fillStyle = `hsl(${hue}, ${sat}%, ${lightness + 8}%)`;
+                                    sCtx.fillRect(cx + dx, cy + dy, 1, 1);
+                                }
+                                if (dx > 1 && dy > 1 && Math.random() > 0.7) {
+                                    sCtx.fillStyle = `hsl(${hue}, ${sat}%, ${lightness - 10}%)`;
+                                    sCtx.fillRect(cx + dx, cy + dy, 1, 1);
+                                }
+                            }
+                        }
+                    }
+                }
+                slices.push(sliceCanvas);
+            }
+
+            trees.push({ x, z, slices, totalLayers });
+        }
+    }
+
+    generateTrees();
+
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        ctx.imageSmoothingEnabled = false;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // ---- 交互: 左右拖拽旋转, 上下拖拽调视角高低, 滚轮调高低 ----
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    canvas.addEventListener('mousedown', (e) => {
+        isDragging = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+        canvas.style.cursor = 'grabbing';
+    });
+
+    window.addEventListener('mouseup', () => {
+        isDragging = false;
+        canvas.style.cursor = 'grab';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!isDragging) return;
+        globalAngle += (e.clientX - lastMouseX) * 0.008;
+        camY -= (e.clientY - lastMouseY) * 0.5;
+        camY = Math.max(CAM_Y_MIN, Math.min(CAM_Y_MAX, camY));
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        camY += e.deltaY * 0.3;
+        camY = Math.max(CAM_Y_MIN, Math.min(CAM_Y_MAX, camY));
+    }, { passive: false });
+
+    // 触摸
+    canvas.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        if (e.touches.length === 1) {
+            isDragging = true;
+            lastMouseX = e.touches[0].clientX;
+            lastMouseY = e.touches[0].clientY;
+        }
+    }, { passive: false });
+
+    window.addEventListener('touchend', () => {
+        isDragging = false;
+    });
+
+    window.addEventListener('touchmove', (e) => {
+        if (!isDragging || e.touches.length !== 1) return;
+        e.preventDefault();
+        const tx = e.touches[0].clientX;
+        const ty = e.touches[0].clientY;
+        globalAngle += (tx - lastMouseX) * 0.008;
+        camY -= (ty - lastMouseY) * 0.5;
+        camY = Math.max(CAM_Y_MIN, Math.min(CAM_Y_MAX, camY));
+        lastMouseX = tx;
+        lastMouseY = ty;
+    }, { passive: false });
+
+    // ---- 旋转 ----
+    function rotateY(x, z, angle) {
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        return {
+            x: x * cos - z * sin,
+            z: x * sin + z * cos,
+        };
+    }
+
+    // ---- 主循环 (第一版逻辑: 每帧逐层绘制) ----
+    function draw() {
+        ctx.fillStyle = '#1a2e35';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = '#1f3a3a';
+        ctx.fillRect(0, canvas.height * 0.6, canvas.width, canvas.height * 0.4);
+
+        const camX = 0;
+        const camZ = -200;
+        const fov = 500;
+
+        const renderList = trees.map(tree => {
+            const rot = rotateY(tree.x, tree.z, globalAngle);
+            const worldX = rot.x - camX;
+            const worldZ = rot.z - camZ;
+            return { ...tree, worldX, worldZ, rotX: rot.x, rotZ: rot.z };
+        }).sort((a, b) => b.worldZ - a.worldZ);
+
+        for (const tree of renderList) {
+            const scale = fov / (tree.worldZ + 1e-6);
+            if (scale <= 0.01) continue;
+
+            const screenX = canvas.width / 2 + tree.worldX * scale;
+            const screenYBase = canvas.height / 2 + (0 - camY) * scale;  // camY 在这里生效
+
+            if (screenX < -200 || screenX > canvas.width + 200) continue;
+            if (screenYBase < -200 || screenYBase > canvas.height + 200) continue;
+
+            const sliceCount = tree.totalLayers;
+            const SLICE_HEIGHT_WORLD = 3.0;
+
+            for (let layer = 0; layer < sliceCount; layer++) {
+                const layerWorldY = layer * SLICE_HEIGHT_WORLD;
+                const screenYLayer = screenYBase - layerWorldY * scale;
+
+                const sliceScreenSize = BASE_SIZE * PIXEL_SIZE * scale * 0.5;
+                if (sliceScreenSize < 1) continue;
+
+                const sliceX = screenX - sliceScreenSize / 2;
+                const sliceY = screenYLayer - sliceScreenSize / 2;
+
+                ctx.drawImage(
+                    tree.slices[layer],
+                    0, 0, BASE_SIZE, BASE_SIZE,
+                    sliceX, sliceY, sliceScreenSize, sliceScreenSize
+                );
+            }
+        }
+
+        const gradient = ctx.createRadialGradient(
+            canvas.width/2, canvas.height/2, canvas.height * 0.3,
+            canvas.width/2, canvas.height/2, canvas.height * 0.8
+        );
+        gradient.addColorStop(0, 'rgba(10, 20, 20, 0)');
+        gradient.addColorStop(1, 'rgba(5, 15, 15, 0.3)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        requestAnimationFrame(draw);
+    }
+
+    draw();
+})();
+</script>
+</body>
+</html>

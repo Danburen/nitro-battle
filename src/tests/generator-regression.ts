@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GameEngine } from "../game/engine.ts";
-import { nationDisplayColor } from "../game/access.ts";
 import { claimProvince } from "../game/conquest.ts";
 import { factoryTotals } from "../game/economy.ts";
 import { generateWorld } from "../game/generator/index.ts";
@@ -151,8 +150,7 @@ test("large line-ups mix great and minor powers", () => {
     for (const nationCount of [5, 6, 8, 10, 12]) {
         for (const seed of [42, 2026]) {
             const state = generateWorld({ seed, mapSize: "standard", nationCount });
-            // Carved vassals are extra nations on top of the requested line-up.
-            assert.ok(state.nations.length >= nationCount && state.nations.length <= nationCount + 3);
+            assert.equal(state.nations.length, nationCount);
             const sizes = state.nations.map((nation) =>
                 state.provinces.filter((province) => province.owner === nation.id).length);
             assert.ok(sizes.every((size) => size > 0), `empty nation: ${sizes.join(",")}`);
@@ -215,33 +213,6 @@ test("nation strength balance compensates small starts and leaves great powers a
             assert.ok(extraFarms[index] > 0, `smallest nation not compensated: ${sizes.join(",")}`);
         }
     }
-});
-
-test("world generation seeds one-layer vassals, both carved and independent", () => {
-    const sites = new Set<number>();
-    for (const seed of [42, 2026, 7, 11]) {
-        const state = generateWorld({ seed, mapSize: "standard", nationCount: 10 });
-        const vassals = state.nations.filter((nation) => (nation.overlord ?? -1) >= 0);
-        assert.ok(vassals.length > 0, `seed ${seed} has no vassals`);
-        assert.ok(vassals.some((nation) => nation.id >= 10), `seed ${seed} has no carved vassal`);
-        assert.ok(vassals.some((nation) => nation.id < 10), `seed ${seed} has no independent vassal`);
-        for (const vassal of vassals) {
-            const overlord = state.nations[vassal.overlord as number];
-            assert.ok(overlord?.alive);
-            assert.equal(overlord.id, vassal.overlord);
-            assert.notEqual(vassal.id, overlord.id);
-            assert.equal(overlord.overlord ?? -1, -1, "vassals never form chains");
-            assert.ok(state.nations.every((nation) => nation.id === vassal.id || nation.overlord !== vassal.id),
-                "a vassal never rules another vassal");
-            assert.ok(vassal.vassalType && ["cooperative", "autonomous", "oppressive"].includes(vassal.vassalType));
-            assert.ok(Number.isFinite(vassal.independence) && (vassal.independence ?? 0) > 0);
-            assert.equal(nationDisplayColor(state, vassal.id), overlord.color);
-            assert.equal(state.provinces[vassal.capital].owner, vassal.id);
-            assert.equal(state.provinces[vassal.capital].isCapital, true);
-            sites.add(state.provinces[vassal.capital].site);
-        }
-    }
-    assert.ok(sites.size > 0);
 });
 
 test("same settings reproduce the entire opening", () => {

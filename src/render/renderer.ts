@@ -10,8 +10,6 @@ import {
 } from "../game/terrain/voronoi/index.ts";
 import type { Vec2 } from "../game/terrain/voronoi/index.ts";
 import { claimableStateIds, isAtWar, stateSummary } from "../game/diplomacy.ts";
-import { provinceResourceOutput, resourceYieldMultiplier } from "../game/economy.ts";
-import { provincePopulationView } from "../game/stability.ts";
 import { nationDisplayColor } from "../game/access.ts";
 import { BUILDING_PROFILES } from "../game/types/building.ts";
 import { MAX_HP } from "../game/types/unit.ts";
@@ -45,8 +43,8 @@ import { iconVersion } from "./icons.ts";
 import type { ColorMode, MapMode, NationHighlight } from "./types.ts";
 export type { MapMode } from "./types.ts";
 import { drawTerrainDecorCell } from "./terrainDecor.ts";
-import { BIOME_ZH, garrisonRelation, ownerName } from "../ui/common.ts";
-import { chipToken, escapeGameText, peopleCount } from "../ui/text.ts";
+import { garrisonRelation, ownerName } from "../ui/common.ts";
+import { chipToken, escapeGameText } from "../ui/text.ts";
 import { t } from "../i18n/index.ts";
 import { MAP_TOOLTIP_DISMISS_EVENT, MAP_TOOLTIP_EVENT } from "../ui/tooltip.ts";
 import type { MapTooltipRequest } from "../ui/tooltip.ts";
@@ -81,6 +79,12 @@ interface CounterHit {
 const MINI_W = 172;
 const MAP_HOVER_DELAY = 800;
 const MAP_HOVER_SLOP = 6;
+const FPS_STORAGE_KEY = "nitro-show-fps";
+
+// Deep zoom tips the plane from straight overhead toward an angled bird's-eye view.
+const TILT_START_ZOOM = 2.2;
+const TILT_END_ZOOM = 3.5;
+const MIN_TILT = 0.72;
 
 export class MapRenderer {
     readonly camera: Camera;
@@ -110,6 +114,11 @@ export class MapRenderer {
     private claimableCache: number[] = [];
     private colorMode: ColorMode = "gradient";
     private deepZoom = 0.8;
+    private tilt = 1;
+    private showFps = false;
+    private fps = 0;
+    private fpsFrames = 0;
+    private fpsSince = 0;
     private colorLevel = "";
     private iconLoadVersion = -1;
     private hover: number | null = null;
@@ -162,7 +171,7 @@ export class MapRenderer {
         this.canvas = canvas;
         this.engine = engine;
         this.onCellClick = onCellClick;
-        this.readColorSettings();
+        this.readDisplaySettings();
         this.ctx = canvas.getContext("2d") as CanvasRenderingContext2D;
 
         const { width, height } = engine.state.graph.domain;
@@ -267,8 +276,25 @@ export class MapRenderer {
             constructionKind: this.currentConstructionKind,
             constructionOverlay: this.constructionOverlay,
             zoom: this.camera.zoom,
+            tilt: this.tilt,
+            depth: this.tiltDepth,
             resourceMode: this.colorMode === "resource",
         };
+    }
+
+    private get tiltDepth(): number {
+        return this.tilt >= 1 ? 0 : Math.min(1, (1 - this.tilt) / (1 - MIN_TILT));
+    }
+
+    private updateTilt(): void {
+        const t = Math.min(1, Math.max(0,
+            (this.camera.zoom - TILT_START_ZOOM) / (TILT_END_ZOOM - TILT_START_ZOOM)));
+        // Quantise so wheel ticks do not repaint the cached base on every step.
+        const next = Math.round((1 - (1 - MIN_TILT) * t) * 50) / 50;
+        if (next === this.tilt) return;
+        this.tilt = next;
+        this.camera.tilt = next;
+        this.baseDirty = true;
     }
 
     private refreshConstructionOverlay(): void {
@@ -359,6 +385,19 @@ export class MapRenderer {
         return this.deepZoom;
     }
 
+    public getShowFps(): boolean {
+        return this.showFps;
+    }
+
+    public setShowFps(on: boolean): void {
+        if (this.showFps === on) return;
+        this.showFps = on;
+        this.fps = 0;
+        this.fpsFrames = 0;
+        this.fpsSince = 0;
+        try { localStorage.setItem(FPS_STORAGE_KEY, on ? "1" : "0"); } catch { /* private mode */ }
+    }
+
     public setColorMode(mode: ColorMode): void {
         if (this.colorMode === mode) return;
         this.colorMode = mode;
@@ -374,12 +413,13 @@ export class MapRenderer {
         this.baseDirty = true;
     }
 
-    private readColorSettings(): void {
+    private readDisplaySettings(): void {
         try {
             const mode = localStorage.getItem("nitro-color-mode");
             if (mode === "uniform" || mode === "gradient" || mode === "resource") this.colorMode = mode;
             const zoom = Number(localStorage.getItem("nitro-deep-zoom"));
             if (Number.isFinite(zoom) && zoom >= 0.4 && zoom <= 1.6) this.deepZoom = zoom;
+            this.showFps = localStorage.getItem(FPS_STORAGE_KEY) === "1";
         } catch { /* private mode */ }
     }
 
@@ -424,7 +464,7 @@ export class MapRenderer {
             this.engine.state.graph.domain,
         );
         return Math.abs(delta.x) <= this.viewW / (2 * this.camera.zoom) &&
-            Math.abs(delta.y) <= this.viewH / (2 * this.camera.zoom);
+            Math.abs(delta.y) <= this.viewH / (2 * this.camera.zoom * this.tilt);
     }
 
     zoomBy(factor: number): void {
@@ -690,30 +730,13 @@ export class MapRenderer {
         const region = state.states[province.stateId];
         const title = escapeGameText(province.name);
         const relation = garrisonRelation(state, province.owner);
-        const output = provinceResourceOutput(state, province);
-        const population = provincePopulationView(state, province);
-        const fmt = (value: number): string => (Math.round(value * 10) / 10).toFixed(1);
-        const resourceLines = [
-            t("misc.render.resourceDeposit", { id: "raw", level: province.deposits.raw, amount: fmt(output.raw) }),
-            t("misc.render.resourceDeposit", { id: "strategic", level: province.deposits.strategic, amount: fmt(output.strategic) }),
-            t("misc.render.resourceFood", { amount: fmt(output.food + output.farmFood) }),
-            t("misc.render.mineralFactor", {
-                level: output.infrastructure,
-                factor: resourceYieldMultiplier(output.infrastructure).toFixed(2),
-                occupation: output.occupation.toFixed(2),
-            }),
-        ].join("\n");
         const body = t("misc.render.provinceTooltip", {
             region: escapeGameText(region?.name ?? t("misc.render.unassignedState")),
             owner: escapeGameText(ownerName(state, province.owner)),
             legal: escapeGameText(ownerName(state, province.legalOwner)),
-            biome: escapeGameText(BIOME_ZH[state.terrain.biomeAt(province.site)]),
             relation,
             garrison: Math.round(province.garrison),
             max: province.garrisonMax,
-            people: peopleCount(population.people),
-            units: population.units,
-            lines: resourceLines,
         });
         // Refresh stationary details without repeated DOM writes or measurements.
         if (title === pending.title && body === pending.body) return;
@@ -752,13 +775,16 @@ export class MapRenderer {
                 break;
             }
             case "relations": {
-                // Vassal colours and the nation list changed; terrain/name cache must be repainted.
+                // Nation colours and the nation list changed; terrain/name cache must be repainted.
                 this.baseDirty = true;
                 break;
             }
             case "combat": {
                 const site = graph.sites[event.province];
-                this.fx.push({ kind: "combat", province: event.province, start: now, dur: 420, color: "#f85149" });
+                // Several clashes can resolve in one tick; one cue per province.
+                if (!this.fx.some((fx) => fx.kind === "combat" && fx.province === event.province)) {
+                    this.fx.push({ kind: "combat", province: event.province, start: now, dur: 420, color: "#f85149" });
+                }
                 const garrisonLoss = Math.max(0, event.garrisonBefore - event.garrisonAfter);
                 const title = event.outcome === "captured"
                     ? t("misc.digest.outcome.captured")
@@ -876,9 +902,12 @@ export class MapRenderer {
         } else {
             ctx.save();
             ctx.globalAlpha = 0.8;
+            ctx.imageSmoothingEnabled = false;
             for (let from = 0; from < graph.cells.length; from += MapRenderer.CELL_CHUNK) {
                 const to = Math.min(graph.cells.length, from + MapRenderer.CELL_CHUNK);
-                for (let i = from; i < to; i++) drawTerrainDecorCell(ctx, graph, terrain, graph.cells[i].site);
+                for (let i = from; i < to; i++) {
+                    drawTerrainDecorCell(ctx, graph, terrain, graph.cells[i].site, this.tilt, this.tiltDepth);
+                }
                 yield;
             }
             ctx.restore();
@@ -1006,7 +1035,8 @@ export class MapRenderer {
         }
 
         ctx.globalAlpha = 0.8;
-        for (const site of sites) drawTerrainDecorCell(ctx, graph, terrain, site);
+        ctx.imageSmoothingEnabled = false;
+        for (const site of sites) drawTerrainDecorCell(ctx, graph, terrain, site, this.tilt, this.tiltDepth);
         for (const site of sites) this.paintProvinceTint(ctx, provinces[site]);
         ctx.globalAlpha = 1;
 
@@ -1069,6 +1099,7 @@ export class MapRenderer {
         this.raf = requestAnimationFrame(this.frame);
         this.updateMapTooltip(now);
         if (this.viewW === 0) return;
+        this.updateTilt();
         // Coalesce partial-day events so cached fills and labels share the latest capacity.
         this.refreshConstructionOverlay();
         const level = this.colorMode === "uniform" ? "u" : this.camera.zoom <= this.deepZoom ? "d" : "g";
@@ -1095,6 +1126,17 @@ export class MapRenderer {
         const dt = this.lastFrame === 0 ? 16 : Math.min(50, now - this.lastFrame);
         this.lastFrame = now;
 
+        if (this.showFps) {
+            if (this.fpsSince === 0) this.fpsSince = now;
+            this.fpsFrames++;
+            const span = now - this.fpsSince;
+            if (span >= 400) {
+                this.fps = Math.round((this.fpsFrames * 1000) / span);
+                this.fpsFrames = 0;
+                this.fpsSince = now;
+            }
+        }
+
         this.fx = this.fx.filter((effect) => now - effect.start < effect.dur);
         this.floats = this.floats.filter((text) => now - text.start < text.dur);
 
@@ -1109,8 +1151,8 @@ export class MapRenderer {
 
         const minX = cam.x - this.viewW / (2 * cam.zoom);
         const maxX = cam.x + this.viewW / (2 * cam.zoom);
-        const minY = cam.y - this.viewH / (2 * cam.zoom);
-        const maxY = cam.y + this.viewH / (2 * cam.zoom);
+        const minY = cam.y - this.viewH / (2 * cam.zoom * this.tilt);
+        const maxY = cam.y + this.viewH / (2 * cam.zoom * this.tilt);
         const offsets: [number, number][] = [];
         for (let ox = Math.floor(minX / width); ox <= Math.floor(maxX / width); ox++) {
             for (let oy = Math.floor(minY / height); oy <= Math.floor(maxY / height); oy++) {
@@ -1119,12 +1161,16 @@ export class MapRenderer {
         }
 
         ctx.setTransform(
-            this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom,
+            this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom * this.tilt,
             this.dpr * (this.viewW / 2 - cam.x * cam.zoom),
-            this.dpr * (this.viewH / 2 - cam.y * cam.zoom),
+            this.dpr * (this.viewH / 2 - cam.y * cam.zoom * this.tilt),
         );
 
+        // Deep zoom scales the cached bitmap up; keep its pixel sprites crisp
+        // without changing the smooth overview look at normal magnification.
+        ctx.imageSmoothingEnabled = cam.zoom <= 1.5;
         for (const [ox, oy] of offsets) ctx.drawImage(this.base, ox, oy);
+        ctx.imageSmoothingEnabled = true;
         for (const [ox, oy] of offsets) {
             ctx.save();
             ctx.translate(ox, oy);
@@ -1153,7 +1199,8 @@ export class MapRenderer {
                 const p = Math.min(1, Math.max(0, (now - effect.start) / effect.dur));
                 if (effect.kind === "combat") {
                     if (!tactical) continue;
-                    ctx.globalAlpha = 0.45 * Math.abs(Math.sin(p * Math.PI * 3)) * (1 - p);
+                    // One soft pulse, not a strobe: the badge ring carries the attack cue.
+                    ctx.globalAlpha = 0.34 * Math.sin(p * Math.PI);
                     ctx.fillStyle = "#ffffff";
                     fillWrappedPolygon(ctx, cell.polygon, graph, width, height);
                     ctx.globalAlpha = 1;
@@ -1195,7 +1242,7 @@ export class MapRenderer {
 
             for (const army of state.armies.values()) {
                 const fighting = this.fx.some((effect) => effect.kind === "combat" && effect.province === army.province);
-                this.drawArmyCounter(ctx, army, fighting, ox, oy);
+                this.drawArmyCounter(ctx, army, now, fighting, ox, oy);
             }
 
             for (const text of this.floats) {
@@ -1216,6 +1263,15 @@ export class MapRenderer {
         }
 
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        if (this.tilt < 1) {
+            // Faint distance haze sells the angled overhead view.
+            const haze = ctx.createLinearGradient(0, 0, 0, this.viewH * 0.4);
+            const alpha = 0.28 * this.tiltDepth;
+            haze.addColorStop(0, `rgba(13, 17, 23, ${alpha})`);
+            haze.addColorStop(1, "rgba(13, 17, 23, 0)");
+            ctx.fillStyle = haze;
+            ctx.fillRect(0, 0, this.viewW, this.viewH * 0.4);
+        }
         this.drawSnow(ctx, now, dt);
         this.drawMinimap(ctx, minX, maxX, minY, maxY);
     };
@@ -1301,9 +1357,9 @@ export class MapRenderer {
         let scale = 1;
         for (const effect of this.fx) {
             if (effect.province !== army.province) continue;
-            const p = (now - effect.start) / effect.dur;
-            if (effect.kind === "recruit") scale = 1 + 0.35 * Math.sin(p * Math.PI);
-            if (effect.kind === "combat") x += Math.sin(p * 55) * 3 * (1 - p);
+            const p = Math.min(1, Math.max(0, (now - effect.start) / effect.dur));
+            if (effect.kind === "recruit") scale = 1 + 0.28 * Math.sin(p * Math.PI);
+            if (effect.kind === "combat") x += Math.sin(p * Math.PI * 2) * 2 * (1 - p);
         }
 
         const color = nationDisplayColor(state, army.nation);
@@ -1316,6 +1372,12 @@ export class MapRenderer {
         const selected = state.selected === army.province;
 
         ctx.save();
+        if (this.tilt < 1) {
+            // Counters are billboards: cancel the ground plane's foreshortening.
+            ctx.translate(x, y);
+            ctx.scale(1, 1 / this.tilt);
+            ctx.translate(-x, -y);
+        }
 
         if (selected) {
             ctx.strokeStyle = "#e6edf3";
@@ -1325,7 +1387,7 @@ export class MapRenderer {
             ctx.stroke();
         }
         if (fighting) {
-            ctx.strokeStyle = `rgba(248, 81, 73, ${0.5 + 0.5 * Math.abs(Math.sin(now / 200))})`;
+            ctx.strokeStyle = "rgba(248, 81, 73, 0.9)";
             ctx.lineWidth = 2.4;
             ctx.beginPath();
             ctx.roundRect(x - w / 2 - 1.5, topY - 1.5, w + 3, h + 3, 7);
@@ -1408,7 +1470,7 @@ export class MapRenderer {
         ctx.fillRect(barX, y + h / 2 - 6.5, barW * hpRatio, 3.5);
 
         const screenX = this.viewW / 2 + (x + ox - this.camera.x) * this.camera.zoom;
-        const screenY = this.viewH / 2 + (y + oy - this.camera.y) * this.camera.zoom;
+        const screenY = this.viewH / 2 + (y + oy - this.camera.y) * this.camera.zoom * this.tilt;
         this.counterHits.push({
             x: screenX - (w * this.camera.zoom) / 2,
             y: screenY - (h * this.camera.zoom) / 2,
@@ -1499,6 +1561,30 @@ export class MapRenderer {
                 ctx.strokeRect(rx, ry, rw, rh);
             }
         }
+        ctx.restore();
+        if (this.showFps) this.drawFpsBadge(ctx, mini);
+    }
+
+    private drawFpsBadge(
+        ctx: CanvasRenderingContext2D,
+        mini: { x: number; y: number; w: number; h: number },
+    ): void {
+        const label = this.fps > 0 ? `${this.fps} FPS` : "-- FPS";
+        ctx.save();
+        ctx.font = "600 10px system-ui, sans-serif";
+        ctx.textBaseline = "middle";
+        const width = Math.ceil(ctx.measureText(label).width) + 14;
+        const x = mini.x + 5;
+        const y = mini.y + 5;
+        ctx.fillStyle = "rgba(11, 15, 20, 0.84)";
+        ctx.strokeStyle = "rgba(230, 237, 243, 0.18)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, 17, 5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = this.fps >= 55 ? "#7ee787" : this.fps >= 30 ? "#e3b341" : "#ff7b72";
+        ctx.fillText(label, x + 7, y + 9);
         ctx.restore();
     }
 }

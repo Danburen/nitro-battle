@@ -648,13 +648,6 @@
     color: var(--yellow);
 }
 
-.diplo-status-vassal {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    cursor: help;
-}
-
 /* ---- trade requests in the diplomacy inbox ---- */
 
 .trade-request-line {

@@ -3,7 +3,7 @@ import { LCGRandom } from "../../utils/LCGRandom.ts";
 import type { GameState } from "../types/state.ts";
 import type { GameSettings } from "../../types/settings.ts";
 import { createRequestCooldown } from "../requests.ts";
-import { createProvinces, seedCities } from "./cities.ts";
+import { createProvinces, seedCities, seedSettlements } from "./cities.ts";
 import { generateProvinceDeposits } from "./deposits.ts";
 import { initializeWorld } from "./initialization.ts";
 import { generateMap } from "./map.ts";
@@ -31,6 +31,7 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
     const provinces = createProvinces(graph, terrain);
     generateProvinceDeposits(provinces, terrain, settings.seed);
     seedCities(provinces, mainland, rand);
+    seedSettlements(provinces, mainland, settings.seed);
     yield { label: t("game.generator.stage.cities"), progress: 0.52 };
     const names = new NameGenerator(new LCGRandom(settings.seed ^ 0x5eed));
     const states = generateStates(graph, terrain, provinces, components, rand, names, settings);
@@ -66,7 +67,6 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
         tradeAgreements: [],
         nextTradeId: 1,
         allianceCooldown: nations.map(() => nations.map(() => -1)),
-        vassalCooldown: nations.map(() => nations.map(() => -1)),
         requestCooldown: createRequestCooldown(nations.length),
         nextDiplomaticActionId: 1,
         nextAllianceId: 1,

@@ -6,9 +6,6 @@ import type { AITendencyId } from "../game/ai/types.ts";
 import type { DiplomaticDecision } from "../game/types/decision.ts";
 import type { GameState } from "../game/types/state.ts";
 import {
-    canBecomeVassal, decideUpgrade, decideVassalDemand, decideVassalOffer, requestVassalization,
-} from "../game/vassal.ts";
-import {
     canCreateAlliance, canInviteToAlliance, createAlliance, decideAllianceInvite,
     decideJoinRequest, inviteToAlliance, requestJoinAlliance,
 } from "../game/alliance.ts";
@@ -23,63 +20,23 @@ function check(decision: DiplomaticDecision, context: string): void {
     assert.ok(decision.factors.length > 0, `${context}: every verdict needs at least one visible reason`);
 }
 
-function vassalPair(state: GameState): { vassal: number; overlord: number } | null {
-    for (const vassal of [1, 2, 3, 4]) {
-        for (const overlord of [1, 2, 3, 4]) {
-            if (vassal !== overlord && canBecomeVassal(state, vassal, overlord, "cooperative")) {
-                return { vassal, overlord };
-            }
-        }
-    }
-    return null;
-}
-
 function allianceLeader(state: GameState): number | null {
     for (const id of [1, 2, 3, 4]) if (canCreateAlliance(state, id)) return id;
     return null;
 }
 
-test("every willingness decision keeps verdict, factors and outcome consistent", () => {
+test("alliance and peace decisions keep verdict, factors and outcome consistent", () => {
     for (const seed of [7, 42, 2026]) {
         const state = GameEngine.create(seed, "small", 5).state;
         for (const tendency of TENDENCIES) {
             Object.assign(state.nations[2]!, { tendency });
             Object.assign(state.nations[3]!, { tendency });
             const tag = `${seed}/${tendency}`;
-            check(decideVassalOffer(state, 2, 1, "cooperative"), `offer-co/${tag}`);
-            check(decideVassalOffer(state, 2, 1, "autonomous"), `offer-au/${tag}`);
-            check(decideVassalDemand(state, 2, 1), `demand/${tag}`);
             check(decideAllianceInvite(state, 2, 1), `invite/${tag}`);
             check(decideJoinRequest(state, 2, 1), `join/${tag}`);
-            check(decideUpgrade(state, 2, 1), `upgrade/${tag}`);
             check(decidePeace(state, 2, 1), `peace/${tag}`);
         }
     }
-});
-
-test("a hard veto is a single negative reason", () => {
-    const state = GameEngine.create(42, "small", 5).state;
-    Object.assign(state.nations[2]!, { tendency: "isolated" });
-    const isolated = decideVassalOffer(state, 2, 1, "cooperative");
-    assert.equal(isolated.accepts, false);
-    assert.equal(isolated.factors.length, 1);
-    assert.equal(isolated.factors[0]!.sign, -1);
-
-    setWar(state, 2, 1, true);
-    assert.equal(decideVassalOffer(state, 2, 1, "cooperative").factors[0]!.label, "正与请求方交战");
-});
-
-test("vassal offer tooltip decision is the exact boolean the request consumes", () => {
-    let checked = 0;
-    for (const seed of [7, 42, 2026, 12345]) {
-        const engine = GameEngine.create(seed, "small", 5);
-        const pair = vassalPair(engine.state);
-        if (!pair) continue;
-        const decision = decideVassalOffer(engine.state, pair.overlord, pair.vassal, "cooperative");
-        assert.equal(requestVassalization(engine, pair.vassal, pair.overlord, "cooperative"), decision.accepts);
-        checked++;
-    }
-    assert.ok(checked > 0, "at least one seed has a valid vassal offer pair");
 });
 
 test("alliance invite and join decisions are the booleans their paths consume", () => {

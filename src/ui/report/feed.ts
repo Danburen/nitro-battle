@@ -4,7 +4,7 @@ import { NEUTRAL, SEASONS } from "../../game/types/world.ts";
 import type { GameState } from "../../game/types/state.ts";
 import type { LogEntry } from "../../game/types/log.ts";
 import { t } from "../../i18n/index.ts";
-import { chipToken, escapeHtml, html, rawHtml, setGameText } from "../text.ts";
+import { chipToken, escapeHtml, html, rawHtml } from "../text.ts";
 import { gameHtml, renderUiView, scopedTexts } from "../view.ts";
 import type { UiPart, UiView } from "../view.ts";
 import { buildReportDigest, OUTCOME_LABEL } from "./digest.ts";
@@ -24,6 +24,7 @@ function feedTexts() {
         defenseLoss: ["defenseLoss"],
         neutralGarrison: ["neutralGarrison"],
         unknownNation: ["unknownNation"],
+        dismiss: ["dismiss"],
     });
     return {
         ...s,
@@ -33,6 +34,8 @@ function feedTexts() {
             t("misc.feed.battleSummary", { nation, count }),
         battleLine: (province: string, round: number): string =>
             t("misc.feed.battleLine", { province, round }),
+        warDeclared: (aggressor: string): string =>
+            t("misc.feed.warDeclared", { aggressor }),
         train: (count: string): string => t("misc.feed.production.train", { count }),
         buildStart: (count: string, places: string): string => t("misc.feed.production.buildStart", { count, places }),
         buildDone: (count: string, places: string): string => t("misc.feed.production.buildDone", { count, places }),
@@ -58,7 +61,12 @@ function nationChip(state: GameState, id: number | undefined, text: FeedTexts): 
     return gameHtml(chipToken(nationDisplayColor(state, id), nation.name));
 }
 
-function highlightHtml(entry: LogEntry): UiPart {
+/** Stable identity for a headline so a dismissed item stays hidden across renders. */
+function feedEntryKey(entry: LogEntry): string {
+    return `${entry.day}:${entry.text}`;
+}
+
+function highlightHtml(entry: LogEntry, state: GameState, text: FeedTexts): UiPart {
     const event = entry.event;
     const own = event?.kind === "capture" && Boolean(event.stateFlipped);
     const lost = own && event?.previousOwner === 0 && event?.nation !== 0;
@@ -66,10 +74,15 @@ function highlightHtml(entry: LogEntry): UiPart {
         : event?.kind === "claim" ? "!"
             : event?.kind === "season" ? "◈"
                 : event?.kind === "peace" ? "✓" : "★";
+    // War headlines name only the declaring nation; ally join notices stay in the archive.
+    const body = event?.kind === "war" && event.declaration
+        ? text.warDeclared(nationChip(state, event.nation ?? entry.nationId, text))
+        : entry.text;
     return html`<div class="feed-highlight tone-${entry.tone}${lost ? " feed-highlight--lost" : ""}">
         <span class="feed-highlight-mark">${mark}</span>
-        <span class="feed-highlight-text">${rawHtml(entry.text)}</span>
+        <span class="feed-highlight-text">${rawHtml(body)}</span>
         <span class="feed-highlight-day">D${entry.day}</span>
+        <button type="button" class="feed-highlight-close" data-feed-dismiss="${feedEntryKey(entry)}" title="${text.dismiss}" aria-label="${text.dismiss}">×</button>
     </div>`;
 }
 
@@ -175,8 +188,9 @@ function dayHtml(block: DayBlock, ctx: FeedRenderContext): UiPart {
 }
 
 /** Floating headline strip. Pure builder: explicit inputs, no DOM access. */
-export function feedLiveView(highlights: readonly LogEntry[]): UiView {
-    const items = highlights.map(highlightHtml).join("");
+export function feedLiveView(highlights: readonly LogEntry[], state: GameState): UiView {
+    const text = feedTexts();
+    const items = highlights.map((entry) => highlightHtml(entry, state, text)).join("");
     if (!items) return { html: "" };
     return { html: html`<div class="feed-highlights">${rawHtml(items)}</div>` };
 }
@@ -206,46 +220,88 @@ export function feedDetailView(ctx: FeedDetailViewContext): UiView {
 }
 
 /**
- * Battle report UI. The floating area only shows headline events; expanding it
- * reveals the day-by-day detail, grouped by nation as before. The class owns
- * DOM writes, events and `details.open` restoration only.
+ * Battle report UI. The HUD keeps only the live headline strip; the full
+ * day-by-day archive lives behind a topbar popover. The class owns DOM writes,
+ * events and `details.open` restoration only.
  */
 export class BattleReport {
     private readonly engine: GameEngine;
-    private expanded = false;
+    private open = false;
     private readonly openKeys = new Set<string>();
+    private readonly dismissed = new Set<string>();
     private readonly live = document.querySelector<HTMLElement>("#feed-live") as HTMLElement;
-    private readonly history = document.querySelector<HTMLElement>("#feed-history") as HTMLElement;
-    private readonly toggleBtn = document.querySelector<HTMLButtonElement>("#feed-toggle") as HTMLButtonElement;
+    private readonly history = document.querySelector<HTMLElement>("#report-history") as HTMLElement;
+    private readonly popover = document.querySelector<HTMLElement>("#report-pop") as HTMLElement;
+    private readonly toggleBtn = document.querySelector<HTMLButtonElement>("#btn-report") as HTMLButtonElement;
 
     constructor(engine: GameEngine) {
         this.engine = engine;
-        this.live.addEventListener("toggle", this.rememberOpen, true);
+        this.history.addEventListener("toggle", this.rememberOpen, true);
+        this.live.addEventListener("click", this.onLiveClick);
+        this.toggleBtn.addEventListener("click", this.handleToggle);
+        document.addEventListener("pointerdown", this.onPointerDown, true);
+    }
+
+    get isOpen(): boolean {
+        return this.open;
     }
 
     toggle(): void {
-        this.expanded = !this.expanded;
-        this.history.classList.toggle("hidden", !this.expanded);
-        setGameText(this.toggleBtn, this.expanded ? "▴" : "▾", "plain");
-        this.toggleBtn.setAttribute("aria-label", this.expanded ? t("misc.feed.toggle.collapse") : t("misc.feed.toggle.expand"));
-        if (this.expanded) this.renderDetail();
+        if (this.open) this.close();
+        else this.show();
+    }
+
+    private show(): void {
+        this.open = true;
+        this.popover.classList.remove("hidden");
+        this.toggleBtn.setAttribute("aria-expanded", "true");
+        this.renderDetail();
+    }
+
+    close(): boolean {
+        if (!this.open) return false;
+        this.open = false;
+        this.popover.classList.add("hidden");
+        this.toggleBtn.setAttribute("aria-expanded", "false");
+        return true;
     }
 
     render(): void {
-        const { highlights } = buildReportDigest(this.engine.state);
-        renderUiView(this.live, feedLiveView(highlights));
-        if (this.expanded) this.renderDetail();
+        const state = this.engine.state;
+        const { highlights } = buildReportDigest(state);
+        renderUiView(this.live, feedLiveView(highlights.filter((entry) => !this.dismissed.has(feedEntryKey(entry))), state));
+        if (this.open) this.renderDetail();
     }
 
     destroy(): void {
-        this.live.removeEventListener("toggle", this.rememberOpen, true);
+        this.history.removeEventListener("toggle", this.rememberOpen, true);
+        this.live.removeEventListener("click", this.onLiveClick);
+        this.toggleBtn.removeEventListener("click", this.handleToggle);
+        document.removeEventListener("pointerdown", this.onPointerDown, true);
         renderUiView(this.live, { html: "" });
         renderUiView(this.history, { html: "" });
-        this.history.classList.add("hidden");
-        this.expanded = false;
-        setGameText(this.toggleBtn, "▾", "plain");
+        this.popover.classList.add("hidden");
+        this.toggleBtn.setAttribute("aria-expanded", "false");
+        this.open = false;
         this.openKeys.clear();
+        this.dismissed.clear();
     }
+
+    private readonly handleToggle = (): void => this.toggle();
+
+    private readonly onLiveClick = (event: MouseEvent): void => {
+        const button = (event.target as HTMLElement).closest<HTMLElement>("[data-feed-dismiss]");
+        if (!button?.dataset.feedDismiss) return;
+        event.preventDefault();
+        this.dismissed.add(button.dataset.feedDismiss);
+        this.render();
+    };
+
+    private readonly onPointerDown = (event: PointerEvent): void => {
+        if (!this.open) return;
+        const target = event.target as HTMLElement;
+        if (!this.popover.contains(target) && !this.toggleBtn.contains(target)) this.close();
+    };
 
     private readonly rememberOpen = (event: Event): void => {
         const target = event.target;

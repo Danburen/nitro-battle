@@ -20,6 +20,8 @@ export interface ConfirmSpec {
     /** Value selected initially, when choices are present. */
     readonly choice?: string;
     onConfirm(value?: string): void;
+    /** Optional explicit decline/scrim handler; Escape closes without answering. */
+    onCancel?(): void;
 }
 
 /** Modal confirm/cancel card shared by every state-changing action that needs an explicit go-ahead. */
@@ -27,6 +29,12 @@ export class ConfirmDialog {
     private readonly host: HTMLElement;
     private scrim: HTMLElement | null = null;
     private previousFocus: HTMLElement | null = null;
+    private readonly onKeyDown = (event: KeyboardEvent): void => {
+        if (event.key === "Escape" && this.scrim) {
+            event.stopPropagation();
+            this.close();
+        }
+    };
 
     constructor(host: HTMLElement) {
         this.host = host;
@@ -55,7 +63,7 @@ export class ConfirmDialog {
         scrim.className = "confirm-scrim";
         setGameHtml(scrim, `<div class="confirm-card" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title">
             <div class="confirm-head"><span id="confirm-title">${escapeHtml(spec.title)}</span></div>
-            <p class="confirm-body">${spec.body}</p>
+            <div class="confirm-body">${spec.body}</div>
             ${choicesHtml}
             <div class="confirm-actions">
                 <button type="button" class="btn" data-confirm-cancel>${escapeHtml(spec.cancelLabel ?? t("misc.common.cancel"))}</button>
@@ -64,7 +72,9 @@ export class ConfirmDialog {
         </div>`);
         scrim.addEventListener("click", (event) => {
             const target = event.target as HTMLElement;
-            if (target === scrim || target.closest("[data-confirm-cancel]")) this.close();
+            if (target === scrim || target.closest("[data-confirm-cancel]")) {
+                if (this.close()) spec.onCancel?.();
+            }
             else if (target.closest("[data-confirm-ok]")) {
                 const selected = scrim.querySelector<HTMLInputElement>("input[name='confirm-choice']:checked")?.value;
                 this.close();
@@ -73,11 +83,13 @@ export class ConfirmDialog {
         });
         this.host.appendChild(scrim);
         this.scrim = scrim;
+        document.addEventListener("keydown", this.onKeyDown);
         scrim.querySelector<HTMLButtonElement>("[data-confirm-ok]")?.focus({ preventScroll: true });
     }
 
     close(): boolean {
         if (!this.scrim) return false;
+        document.removeEventListener("keydown", this.onKeyDown);
         this.scrim.remove();
         this.scrim = null;
         const focus = this.previousFocus;

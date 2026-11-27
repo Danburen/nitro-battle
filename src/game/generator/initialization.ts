@@ -8,7 +8,6 @@ import { garrisonCapacity } from "../battle.ts";
 import { armyUnitCap } from "../provinceArmy.ts";
 import { computeSupply } from "../supply.ts";
 import { NEUTRAL } from "../types/world.ts";
-import { VASSAL_PROFILES } from "../vassal.ts";
 import { START_ORG } from "../types/organization.ts";
 import { UnitKind } from "../types/unit.ts";
 import type { GameState } from "../types/state.ts";
@@ -72,15 +71,4 @@ export function initializeWorld(state: GameState, rand: LCGRandom): void {
         tone: "system",
         nationId: NEUTRAL,
     });
-    const vassalLines = nations
-        .filter((nation) => nation.alive && (nation.overlord ?? -1) >= 0)
-        .map((nation) => `${nation.name}（${VASSAL_PROFILES[nation.vassalType ?? "cooperative"].short}）→ ${nations[nation.overlord as number]?.name ?? "?"}`);
-    if (vassalLines.length > 0) {
-        state.log.push({
-            day: 1,
-            text: t("game.generator.initial.vassalLayout", { lines: vassalLines.join(" · ") }),
-            tone: "diplo",
-            nationId: NEUTRAL,
-        });
-    }
 }

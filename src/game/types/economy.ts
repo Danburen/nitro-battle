@@ -163,10 +163,13 @@ export const SUPPLY_RANGE_CAPITAL = 14;
 export const SUPPLY_RANGE_CITY = 10;
 export const SUPPLY_RANGE_CENTER = 8;
 export const SUPPLY_ORG_MIN_FACTOR = 0.5;
-export const SUPPLY_ATTACK_MIN_FACTOR = 0.8;
+/** Additive percentage points at an active supply center, on top of distance coverage. */
+export const SUPPLY_CENTER_BONUS = 0.10;
+/** Additive percentage points per infrastructure level; capped with the rest of supply. */
+export const SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL = 0.025;
 
 export interface SupplyMap {
-    /** Effective supply per province; infrastructure/centers may exceed 1. */
+    /** Effective supply per province, always 0..1 (0%..100%). */
     level: Float32Array;
     /** 0 at a source, 1 at range edge, 2 when unreachable. */
     distance: Float32Array;

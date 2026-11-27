@@ -18,7 +18,7 @@ export function setPlayerNation(state: GameState, chosen: number): boolean {
     swapAxes(state.warSince, chosen);
     swapAxes(state.truce, chosen);
     swapAxes(state.allianceCooldown, chosen);
-    swapAxes(state.vassalCooldown, chosen);
+    for (const matrix of Object.values(state.requestCooldown)) swapAxes(matrix, chosen);
     swapPair(state.peaceCooldown, chosen);
     for (let i = 0; i < state.peaceOffers.length; i++) state.peaceOffers[i] = mapId(state.peaceOffers[i]);
 
@@ -64,9 +64,6 @@ export function setPlayerNation(state: GameState, chosen: number): boolean {
     nations[0] = rebuildNation(state.nations[chosen], 0);
     nations[chosen] = rebuildNation(state.nations[0], chosen);
     for (let i = 0; i < nations.length; i++) state.nations[i] = nations[i];
-    for (const nation of state.nations) {
-        if (nation.overlord !== undefined && nation.overlord >= 0) nation.overlord = mapId(nation.overlord);
-    }
 
     for (let i = 0; i < state.log.length; i++) {
         const entry = state.log[i];

@@ -65,7 +65,7 @@ function fixture(politicalPower = 20): GameState {
         peaceOffers: [], truce: [[-1, -1], [-1, -1]], peaceCooldown: [-1, -1], log: [], winner: null,
         claims: [], diplomaticActions: [], wars: [], nextDiplomaticActionId: 1,
         alliances: [], diplomaticRequests: [], allianceCooldown: [[-1, -1], [-1, -1]],
-        vassalCooldown: [[-1, -1], [-1, -1]], requestCooldown: createRequestCooldown(2),
+        requestCooldown: createRequestCooldown(2),
         nextAllianceId: 1, nextRequestId: 1,
         tradeAgreements: [], nextTradeId: 1,
         nextArmyId: 1, nextRegimentId: 1, nextDeploymentId: 1, nextConstructionId: 1,

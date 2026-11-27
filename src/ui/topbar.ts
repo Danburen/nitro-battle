@@ -63,13 +63,15 @@ export class TopBar {
         this.resizeObserver.disconnect();
     }
 
-    private renderResource(element: HTMLElement, key: TextKey, amount: number, change: string): void {
+    private renderResource(element: HTMLElement, key: TextKey, amount: number, change: string, full = false): void {
         setGameText(element.firstElementChild as HTMLElement, game`[[${key}:${amount}]]`);
         const delta = element.lastElementChild as HTMLElement;
         setGameText(delta, change);
         const plain = gameText(change, "plain");
         delta.classList.toggle("neg", plain.startsWith("-"));
         delta.classList.toggle("zero", /^[+-]?0(?:\.0+)?(?:\/.*)?$/.test(plain));
+        element.classList.toggle("full-stack", full);
+        delta.classList.toggle("full-stack", full);
     }
 
     render(): void {
@@ -141,7 +143,7 @@ export class TopBar {
         const units = nationUnitCount(state, 0);
         const unitCap = armyUnitCap(state, 0);
         const sharePercent = Math.round(detail.manpower.share * 1000) / 10;
-        this.renderResource(this.resManpower, "armyUnits", units, `/ ${unitCap}`);
+        this.renderResource(this.resManpower, "armyUnits", units, `/ ${unitCap}`, units >= unitCap);
         this.resManpower.dataset.tooltipTitle = "[[armyUnits]]";
         this.resManpower.dataset.tooltipBody = t("ui.topbar.manpower.body", {
             units,
@@ -149,7 +151,7 @@ export class TopBar {
             sharePercent,
             people: peopleCount(detail.manpower.population * POPULATION_PER_POINT),
         });
-        this.renderResource(this.resIndustry, "industry", Math.floor(player.industry), `+${compactNumber(rates.industryNet)}`);
+        this.renderResource(this.resIndustry, "industry", Math.floor(player.industry), `+${compactNumber(rates.industryNet)}`, player.industry >= detail.industry.cap);
         this.resIndustry.dataset.tooltipTitle = t("ui.topbar.tip.reserve", { token: "industry" });
         this.resIndustry.dataset.tooltipBody = t("ui.topbar.industry.body", {
             total: signed(detail.industry.total),
@@ -169,7 +171,7 @@ export class TopBar {
 
         const chain = detail.chain;
         const rawFlow = chain.raw;
-        this.renderResource(this.resRaw, "raw", Math.floor(player.raw), signedCompact(rates.raw));
+        this.renderResource(this.resRaw, "raw", Math.floor(player.raw), signedCompact(rates.raw), player.raw >= rawFlow.cap);
         this.resRaw.dataset.tooltipTitle = t("ui.topbar.tip.reserve", { token: "raw" });
         this.resRaw.dataset.tooltipBody = t("ui.topbar.raw.body", {
             mines: signed(rawFlow.mines),
@@ -179,7 +181,7 @@ export class TopBar {
         });
 
         const foodFlow = chain.food;
-        this.renderResource(this.resFood, "food", Math.floor(player.food), signedCompact(rates.food));
+        this.renderResource(this.resFood, "food", Math.floor(player.food), signedCompact(rates.food), player.food >= foodFlow.cap);
         this.resFood.dataset.tooltipTitle = t("ui.topbar.tip.reserve", { token: "food" });
         this.resFood.dataset.tooltipBody = t("ui.topbar.food.body", {
             gross: signed(foodFlow.gross),
@@ -198,7 +200,7 @@ export class TopBar {
         });
 
         const strategicFlow = chain.strategic;
-        this.renderResource(this.resStrategic, "strategic", Math.floor(player.strategic), signedCompact(rates.strategic));
+        this.renderResource(this.resStrategic, "strategic", Math.floor(player.strategic), signedCompact(rates.strategic), player.strategic >= strategicFlow.cap);
         this.resStrategic.dataset.tooltipTitle = t("ui.topbar.tip.reserve", { token: "strategic" });
         this.resStrategic.dataset.tooltipBody = t("ui.topbar.strategic.body", {
             mines: signed(strategicFlow.mines),
@@ -211,7 +213,7 @@ export class TopBar {
             cap: strategicFlow.cap,
         });
 
-        this.renderResource(this.resPp, "politics", Math.floor(player.politicalPower), `+${compactNumber(Math.round(rates.politicalPower))}`);
+        this.renderResource(this.resPp, "politics", Math.floor(player.politicalPower), `+${compactNumber(Math.round(rates.politicalPower))}`, player.politicalPower >= PP_CAP);
         const diplomaticUpkeep = state.diplomaticActions
             .filter((action) => action.nation === 0)
             .reduce((sum, action) => sum + DIPLOMATIC_PROFILES[action.kind].upkeep, 0);

@@ -1,7 +1,7 @@
 import { Biome } from "../terrain/biome.ts";
 import type { BiomeMap } from "../terrain/biome.ts";
 import type { VoronoiGraph } from "../terrain/voronoi/index.ts";
-import type { LCGRandom } from "../../utils/LCGRandom.ts";
+import { LCGRandom } from "../../utils/LCGRandom.ts";
 import { NEUTRAL } from "../types/world.ts";
 import type { Province } from "../types/entities.ts";
 
@@ -42,6 +42,7 @@ export function createProvinces(graph: VoronoiGraph, terrain: BiomeMap): Provinc
             legalOwner: NEUTRAL,
             isCity: false,
             isCapital: false,
+            hasSettlement: false,
             garrison: 0,
             garrisonMax: 0,
             stance: "auto",
@@ -63,8 +64,21 @@ export function seedCities(provinces: Province[], mainland: readonly number[], r
     }
 }
 
+/**
+ * Scatter rural settlements so only part of the mainland looks inhabited.
+ * A separate RNG stream keeps city/state/nation generation downstream stable.
+ */
+export function seedSettlements(provinces: Province[], mainland: readonly number[], seed: number): void {
+    const rand = new LCGRandom(seed ^ 0x51e7e47);
+    for (const site of mainland) {
+        const province = provinces[site];
+        if (!province.isCity && rand.nextFloat() < 0.22) province.hasSettlement = true;
+    }
+}
+
 export function makeCity(province: Province, capital: boolean): void {
     if (province.isCapital || (province.isCity && !capital)) return;
+    province.hasSettlement = true;
     if (capital) {
         province.income += province.isCity ? 4 : 12;
         province.defense += province.isCity ? 0.15 : 0.4;

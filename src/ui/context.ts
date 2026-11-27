@@ -5,7 +5,7 @@ import type { ConfirmSpec } from "./confirm.ts";
 import type { ColorMode } from "../render/types.ts";
 
 /** Panels docked in the left shell, owned by GameUI's tab orchestrator. */
-export type TabId = "deploy" | "construction" | "policy" | "diplomacy" | "trade" | "expansion";
+export type TabId = "deploy" | "construction" | "policy" | "diplomacy" | "trade" | "expansion" | "stats";
 
 /** Dataset-like payload so DOM clicks and debug commands share one action router. */
 export interface UIDispatchData {
@@ -21,8 +21,6 @@ export interface UIDispatchOptions {
     readonly cooldownTooltip?: string | null;
     /** Selected state in the clicked diplomacy card, if any. */
     readonly selectedState?: number | null;
-    /** Radio choice in the vassal request card. */
-    readonly vassalType?: string;
 }
 
 /** Shared services every UI module and action handler relies on. */
@@ -51,6 +49,8 @@ export interface UICallbacks {
     onDeepZoom: (value: number) => void;
     getColorMode: () => ColorMode;
     getDeepZoom: () => number;
+    onShowFps: (on: boolean) => void;
+    getShowFps: () => boolean;
     onConstructionView: (kind: BuildingKind | null) => void;
     onClaimFocus: (stateId: number | null) => void;
     onClaimsOverlay: (on: boolean) => void;

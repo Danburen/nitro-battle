@@ -5,12 +5,12 @@ import { createRequestCooldown } from "../game/requests.ts";
 import {
     buildingCount, canBuild, canBuildProvince, constructionPlan, factoryTotals,
     infrastructureLevel, infrastructureOutputMultiplier, infrastructureBuildMultiplier,
-    infrastructureMoveMultiplier, infrastructureSupplyMultiplier, occupationGrowth,
+    infrastructureMoveMultiplier, infrastructureSupplyBonus, occupationGrowth,
     provinceBuildingCapacity, provinceDefense, resourceRates,
 } from "../game/economy.ts";
 import { enqueueBuild, processConstruction, setFactoryProduction } from "../game/production.ts";
 import { claimProvince } from "../game/conquest.ts";
-import { computeSupply, supplyAttackFactor, supplyDistance, supplyLevel, supplyOrgFactor } from "../game/supply.ts";
+import { computeSupply, supplyDistance, supplyLevel, supplyRecoveryFactor } from "../game/supply.ts";
 import { entryCost } from "../game/rules.ts";
 import {
     battleForecast, garrisonCapacity, garrisonRecoveryRate, refreshGarrisonCapacity, resolveBattleRound,
@@ -74,7 +74,7 @@ function fixture(sizes = [16, 16], owners = [0, 1]): GameState {
         peaceOffers: [], truce: [[-1, -1], [-1, -1]], peaceCooldown: [-1, -1], log: [], winner: null,
         claims: [], diplomaticActions: [], wars: [], nextDiplomaticActionId: 1,
         alliances: [], diplomaticRequests: [], allianceCooldown: [[-1, -1], [-1, -1]],
-        vassalCooldown: [[-1, -1], [-1, -1]], requestCooldown: createRequestCooldown(2),
+        requestCooldown: createRequestCooldown(2),
         nextAllianceId: 1, nextRequestId: 1,
         tradeAgreements: [], nextTradeId: 1,
         nextArmyId: 1, nextRegimentId: 1, nextDeploymentId: 1, nextConstructionId: 1,
@@ -110,11 +110,11 @@ test("L0/L8 coefficients, center ownership, target movement cost", () => {
     near(infrastructureOutputMultiplier(0), 0.8);
     near(infrastructureBuildMultiplier(0), 0.8);
     near(infrastructureMoveMultiplier(0), 1);
-    near(infrastructureSupplyMultiplier(0), 1);
+    near(infrastructureSupplyBonus(0), 0);
     near(infrastructureOutputMultiplier(8), 1.2);
     near(infrastructureBuildMultiplier(8), 1.2);
     near(infrastructureMoveMultiplier(8), 0.6);
-    near(infrastructureSupplyMultiplier(8), 1.4);
+    near(infrastructureSupplyBonus(8), 0.2);
     near(infrastructureOutputMultiplier(NaN), 0.8);
     near(infrastructureMoveMultiplier(99), 0.6);
     const state = fixture();
@@ -421,25 +421,24 @@ test("capture transfers center outputs/roads, leaves local buildings, refunds in
     assert.ok(state.supplyDirty);
 });
 
-test("supply center terrain-radius falloff, target infrastructure and capped combat factors", () => {
+test("supply center terrain-radius falloff, additive bonuses and 100% cap", () => {
     const state = fixture([20], [0]);
     state.provinces[0].buildings.push("supply");
     let supply = computeSupply(state);
-    near(supply.level[0], 1.32);
-    near(supply.level[4], (0.5 + 0.1 * 0.5) * (1 + 0.2 * 0.5));
+    near(supply.level[0], 1);
+    near(supply.level[4], 0.55);
     near(supply.level[8], 0);
     assert.equal(supply.distance[8], 1);
     assert.equal(supply.distance[9], 2);
     state.states[0].infrastructure = 8;
     supply = computeSupply(state);
-    near(supply.level[0], 1.32 * 1.4);
-    near(supply.level[4], 0.605 * 1.4);
-    assert.equal(supplyAttackFactor(state, 0), 1);
-    assert.equal(supplyOrgFactor(state, 0), 1);
-    near(supplyLevel(state, 0), 1.32 * 1.4);
+    near(supply.level[0], 1);
+    near(supply.level[4], 0.75);
+    assert.equal(supplyRecoveryFactor(state, 0), 1);
+    near(supplyLevel(state, 0), 1);
     state.terrain.terrainCost[1] = 3;
     state.supplyDirty = true;
-    near(supplyLevel(state, 4), (0.25 + 0.025) * 1.05 * 1.4);
+    near(supplyLevel(state, 4), 0.475);
     near(supplyDistance(state, 4), 0.75);
 });
 
@@ -450,7 +449,7 @@ test("overlapping supply centers use max, including city-supplied base", () => {
     state.provinces[8].buildings.push("supply");
     near(computeSupply(state).level[4], solo);
     state.provinces[4].isCity = true;
-    near(computeSupply(state).level[4], (1 + 0.05) * 1.1);
+    near(computeSupply(state).level[4], 1);
 });
 
 test("supply never crosses enemy/water, occupied source threshold and core override", () => {
@@ -471,7 +470,7 @@ test("supply never crosses enemy/water, occupied source threshold and core overr
     assert.deepEqual(computeSupply(state).sources, [0]);
     state.provinces[0].occupation = 0;
     state.provinces[0].coreNation = 0;
-    near(computeSupply(state).level[0], 1.32);
+    near(computeSupply(state).level[0], 1);
 });
 
 test("daily occupation and terrain/weather refresh activates newly integrated supply centers", () => {
@@ -484,7 +483,7 @@ test("daily occupation and terrain/weather refresh activates newly integrated su
     state.terrain.updateWeather = () => { state.terrain.terrainCost[1] = 2; };
     core.endTurn();
     assert.equal(state.provinces[0].occupation, 53);
-    near(supplyLevel(state, 1), (0.75 + 0.075) * 1.15);
+    near(supplyLevel(state, 1), 0.825);
     assert.equal(state.supplyDirty, false);
 });
 
@@ -516,8 +515,9 @@ test("fort local capacity/recovery, accurate forecast and incoming garrison dama
     assert.equal(garrisonRecoveryRate(state.provinces[17]), 0.05);
     province.garrison = state.provinces[17].garrison = 0;
     core.endTurn();
-    assert.equal(province.garrison, Math.ceil(province.garrisonMax * 0.08));
-    assert.equal(state.provinces[17].garrison, 2);
+    assert.equal(province.garrison, Math.ceil(province.garrisonMax * garrisonRecoveryRate(province) * supplyRecoveryFactor(state, province.site)));
+    const plainProvince = state.provinces[17];
+    assert.equal(plainProvince.garrison, Math.ceil(plainProvince.garrisonMax * garrisonRecoveryRate(plainProvince) * supplyRecoveryFactor(state, plainProvince.site)));
     const attacker = spawnArmy(state, 0, 15, Array(8).fill(UnitKind.INFANTRY), 100);
     const defender = spawnArmy(state, 1, 16, [UnitKind.INFANTRY], 100);
     province.garrison = 20;

@@ -24,16 +24,19 @@ export function drawPulseRegion(
     color: string,
     phase: number,
     reduceMotion: boolean,
+    fill = true,
 ): void {
     const { graph, terrain } = state;
     const { width, height } = graph.domain;
     const wave = reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260 + phase);
     ctx.save();
-    ctx.globalAlpha = 0.06 + 0.14 * wave;
-    ctx.fillStyle = color;
-    for (const site of sites) {
-        const cell = graph.cells[site];
-        if (terrain.passable[site] && cell?.bounded) fillWrappedPolygon(ctx, cell.polygon, graph, width, height);
+    if (fill) {
+        ctx.globalAlpha = 0.06 + 0.14 * wave;
+        ctx.fillStyle = color;
+        for (const site of sites) {
+            const cell = graph.cells[site];
+            if (terrain.passable[site] && cell?.bounded) fillWrappedPolygon(ctx, cell.polygon, graph, width, height);
+        }
     }
     ctx.globalAlpha = 0.5 + 0.4 * wave;
     ctx.strokeStyle = color;
@@ -57,7 +60,9 @@ export function drawClaimLand(ctx: CanvasRenderingContext2D, state: GameState): 
         const region = states[claim.stateId];
         if (!region) continue;
         ctx.save();
-        ctx.globalAlpha = 0.24;
+        // Claimed land is a solid national tint with a firm border; claimable
+        // land is only a marching dashed outline, so the two never read alike.
+        ctx.globalAlpha = 0.32;
         ctx.fillStyle = color;
         for (const site of region.provinces) {
             const cell = graph.cells[site];
@@ -65,7 +70,7 @@ export function drawClaimLand(ctx: CanvasRenderingContext2D, state: GameState): 
         }
         ctx.globalAlpha = 0.95;
         ctx.strokeStyle = color;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
         for (const [a, b] of stateBoundary(claim.stateId, state)) drawWrappedLine(ctx, a, b, width, height, true, true, false);
         ctx.stroke();
@@ -106,7 +111,7 @@ export function drawClaimablePulse(
     for (const stateId of cache) {
         const region = state.states[stateId];
         if (!region) continue;
-        drawPulseRegion(ctx, state, now, region.provinces, stateBoundary(stateId, state), "#f0b429", stateId * 1.7, reduceMotion);
+        drawPulseRegion(ctx, state, now, region.provinces, stateBoundary(stateId, state), "#f0b429", stateId * 1.7, reduceMotion, false);
     }
 }
 

@@ -2,12 +2,12 @@
 
 import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
-import { decideAllianceInvite, decideJoinRequest, joinAlliance } from "./alliance.ts";
-import { acceptTradeRequest, decideTrade, TRADE_AGREEMENT_DAYS } from "./trade.ts";
+import { decideAllianceInvite, decideJoinRequest } from "./alliance.ts";
+import { decideTrade, TRADE_AGREEMENT_DAYS } from "./trade.ts";
+import { acceptDiplomaticRequest } from "./requestHandlers.ts";
 import { REQUEST_COOLDOWN_DAYS, REQUEST_LABEL, setRequestCooldown } from "./requests.ts";
 import type { DiplomaticDecision } from "./types/decision.ts";
 import type { DiplomaticRequest } from "./types/diplomacy.ts";
-import type { GameState } from "./types/state.ts";
 
 /** Re-run the same willingness rules the immediate AI path would have used. */
 function decisionFor(request: DiplomaticRequest, core: GameCore): DiplomaticDecision | null {
@@ -35,7 +35,6 @@ function decline(core: GameCore, request: DiplomaticRequest): void {
     const state = core.state;
     const targetId = targetOf(request);
     setRequestCooldown(state, request.kind, targetId, REQUEST_COOLDOWN_DAYS);
-    if (request.kind === "aid" && state.nations[0]) state.nations[0].lastAidDay = state.day;
     core.log(t("game.proposals.decline", {
         target: core.nationChip(targetId), nation: core.nationChip(0), request: REQUEST_LABEL[request.kind],
     }), "diplo", targetId);

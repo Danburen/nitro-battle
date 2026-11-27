@@ -1,4 +1,4 @@
-/** War goals, diplomatic actions, vassal contracts, alliances, requests and AI willingness decisions. */
+/** War goals, diplomatic actions, alliances, requests and AI willingness decisions. */
 
 import type { TradeKind, TradeTransfer } from "./trade.ts";
 
@@ -31,9 +31,6 @@ export interface War {
     startedDay: number;
 }
 
-/** Three vassal contracts; their full player-facing rules live in `vassal.ts`. */
-export type VassalType = "cooperative" | "autonomous" | "oppressive";
-
 /** A one-leader defensive/offensive camp. Membership is unique per nation. */
 export interface Alliance {
     readonly id: number;
@@ -42,7 +39,7 @@ export interface Alliance {
     readonly createdDay: number;
 }
 
-export type DiplomaticRequestKind = "vassalize" | "alliance" | "aid" | "upgrade" | "call" | "trade";
+export type DiplomaticRequestKind = "alliance" | "trade";
 
 /** A pending offer addressed to the player; AI-to-AI offers resolve immediately. */
 export interface DiplomaticRequest {
@@ -50,12 +47,7 @@ export interface DiplomaticRequest {
     readonly kind: DiplomaticRequestKind;
     readonly from: number;
     readonly to: number;
-    readonly vassalType?: VassalType;
     readonly allianceId?: number;
-    /** Enemy of the overlord for a call-to-arms request. */
-    readonly enemy?: number;
-    /** A coercive vassal demand: `from` is the overlord, `to` the would-be vassal. */
-    readonly demand?: boolean;
     /** Trade proposal attached to a `trade` request, oriented from proposer (`from`) to receiver (`to`). */
     readonly tradeKind?: TradeKind;
     readonly tradeGive?: readonly TradeTransfer[];

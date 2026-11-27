@@ -171,20 +171,6 @@
     mask-repeat: no-repeat;
 }
 
-/* A shared background colour is broken only by the emblem and this small vassal corner mark. */
-.nation-flag.is-vassal::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: 5px;
-    height: 5px;
-    background: var(--flag-fg, #fff);
-    clip-path: polygon(100% 0, 100% 100%, 0 100%);
-    opacity: 0.9;
-    pointer-events: none;
-}
-
 /* Industry: one compact bar plus the raw factory count, no tier wording. */
 .industry-line {
     display: inline-flex;

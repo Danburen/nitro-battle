@@ -2,7 +2,6 @@
 import type { AITendencyId } from "../ai/types.ts";
 import type { ProvinceBuildingKind } from "./building.ts";
 import type { PolicyCategory, Policies, PolicyTransition } from "./policy.ts";
-import type { VassalType } from "./diplomacy.ts";
 
 /** 州: a contiguous province group built around a city center. */
 export interface StateRegion {
@@ -42,15 +41,6 @@ export interface Nation {
     /** In-progress switches per category; the committed value lives in `policies`. */
     policyTransitions?: Partial<Record<PolicyCategory, PolicyTransition>>;
     alive: boolean;
-    /** Overlord nation id; -1 or omitted when independent. */
-    overlord?: number;
-    vassalType?: VassalType;
-    /** Current independence, clamped to the contract's cap (100 / 300 / 500). */
-    independence?: number;
-    /** Resource share paid to the overlord; only cooperative vassals may adjust it. */
-    tributeRate?: number;
-    /** Day of the last foreign-aid request; gates `VASSAL_AID_COOLDOWN`. */
-    lastAidDay?: number;
 }
 
 /** 0 = no deposit; 1–3 = mine richness used by the production chain. */
@@ -70,6 +60,8 @@ export interface Province {
     legalOwner: number;
     isCity: boolean;
     isCapital: boolean;
+    /** Visible settlement on the map; cities and capitals always carry one. */
+    hasSettlement: boolean;
     garrison: number;
     garrisonMax: number;
     /** Posture of this province's field troops; omitted fixtures default to auto. */

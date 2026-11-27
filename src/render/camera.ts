@@ -1,10 +1,10 @@
 import { pMod } from "../utils/math.ts";
 
 /**
- * Deep-map features (province counters, capacity badges) need this much
- * magnification, so the zoom-in ceiling never drops below it on small windows.
+ * Map sprites and province counters need this much magnification to stay
+ * readable, so the zoom-in ceiling never drops below it on small windows.
  */
-const MIN_MAX_ZOOM = 1.6;
+export const MIN_MAX_ZOOM = 3.5;
 
 /**
  * The map is a torus: a viewport wider or taller than the map itself would
@@ -21,6 +21,8 @@ export class Camera {
     readonly worldH: number;
     private viewW = 0;
     private viewH = 0;
+    /** Vertical foreshortening of the map plane; 1 is straight top-down. */
+    tilt = 1;
 
     constructor(worldW: number, worldH: number) {
         this.worldW = worldW;
@@ -44,9 +46,9 @@ export class Camera {
     }
 
     /**
-     * Zoom-in ceiling derived from the map itself: the visible world strip can
-     * never be narrower than min(worldW, worldH), so no map can be magnified
-     * into a single hex tile. Deep-map zoom and the torus floor still win.
+     * Zoom-in ceiling: at least MIN_MAX_ZOOM so map props stay legible, raised
+     * further on very wide viewports. The torus floor still wins when the
+     * window is larger than the map.
      */
     get maxZoom(): number {
         const shortSide = Math.min(this.worldW, this.worldH);
@@ -80,7 +82,7 @@ export class Camera {
 
     pan(dxScreen: number, dyScreen: number): void {
         this.x = pMod(this.x - dxScreen / this.zoom, this.worldW);
-        this.y = pMod(this.y - dyScreen / this.zoom, this.worldH);
+        this.y = pMod(this.y - dyScreen / (this.zoom * this.tilt), this.worldH);
     }
 
     zoomAt(sx: number, sy: number, factor: number, viewW: number, viewH: number): void {
@@ -95,7 +97,7 @@ export class Camera {
     screenToWorld(sx: number, sy: number, viewW: number, viewH: number): { x: number; y: number } {
         return {
             x: this.x + (sx - viewW / 2) / this.zoom,
-            y: this.y + (sy - viewH / 2) / this.zoom,
+            y: this.y + (sy - viewH / 2) / (this.zoom * this.tilt),
         };
     }
 

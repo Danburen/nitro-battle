@@ -36,6 +36,8 @@ export interface LogEvent {
     readonly stateName?: string;
     readonly stateFlipped?: boolean;
     readonly battle?: BattleReport;
+    /** True only for a formal declaration, not for allies joining an existing war. */
+    readonly declaration?: boolean;
     readonly action?: "train" | "build" | "deploy";
     readonly stage?: "start" | "done";
     readonly items?: readonly LogItemCount[];

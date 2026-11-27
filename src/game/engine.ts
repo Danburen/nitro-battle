@@ -1,17 +1,8 @@
 import { GameCore } from "./core.ts";
 import { clearProvinceTroops as clearProvinceTroopsOf, disbandRegiment, recruitRegiment, setProvinceStance as setProvinceStanceOf } from "./provinceArmy.ts";
 import { cancelDiplomaticAction, claimState, cancelClaim, prepareDiplomaticAction, proposePeace, respondPeace, startWar } from "./diplomacy.ts";
-import { annexVassal as annexVassalOf, enforceWarGoal } from "./settlement.ts";
-import {
-    adjustTributeRate as adjustTributeRateOf,
-    changeVassalType as changeVassalTypeOf,
-    demandVassalization as demandVassalizationOf,
-    releaseVassal as releaseVassalOf,
-    requestForeignAid as requestForeignAidOf,
-    requestVassalization as requestVassalizationOf,
-    requestVassalUpgrade as requestVassalUpgradeOf,
-    respondDiplomaticRequest as respondDiplomaticRequestOf,
-} from "./vassal.ts";
+import { enforceWarGoal } from "./settlement.ts";
+import { respondDiplomaticRequest as respondDiplomaticRequestOf } from "./requestHandlers.ts";
 import {
     createAlliance as createAllianceOf,
     inviteToAlliance as inviteToAllianceOf,
@@ -33,7 +24,7 @@ import {
 import { endTurn } from "./turn.ts";
 import type { ProvinceStance } from "./types/entities.ts";
 import type { StateBuildingKind, ProvinceBuildingKind } from "./types/building.ts";
-import type { DiplomaticActionKind, VassalType } from "./types/diplomacy.ts";
+import type { DiplomaticActionKind } from "./types/diplomacy.ts";
 import type { GameState } from "./types/state.ts";
 import type { PolicyCategory } from "./types/policy.ts";
 import type { TradeKind, TradeTransfer } from "./types/trade.ts";
@@ -129,8 +120,8 @@ export class GameEngine extends GameCore {
         return startWar(this, 0, targetId, actionId);
     }
 
-    enforceWarGoal(targetId: number, vassalType?: VassalType): boolean {
-        return enforceWarGoal(this, 0, targetId, vassalType);
+    enforceWarGoal(targetId: number): boolean {
+        return enforceWarGoal(this, 0, targetId);
     }
 
     proposePeace(targetId: number): boolean {
@@ -141,41 +132,7 @@ export class GameEngine extends GameCore {
         return respondPeace(this, fromId, accept);
     }
 
-    // ---- vassals & alliances (game/vassal.ts, game/alliance.ts) ----
-
-    /** Player asks to become a vassal of the target (cooperative or autonomous only). */
-    requestVassalization(targetId: number, type: string): boolean {
-        return requestVassalizationOf(this, 0, targetId, type);
-    }
-
-    requestVassalUpgrade(): boolean {
-        return requestVassalUpgradeOf(this, 0);
-    }
-
-    /** Coercive demand: the target becomes an oppressive vassal, or refuses. */
-    demandVassalization(targetId: number): boolean {
-        return demandVassalizationOf(this, 0, targetId);
-    }
-
-    adjustTributeRate(delta: number): boolean {
-        return adjustTributeRateOf(this, 0, delta);
-    }
-
-    releaseVassal(vassalId: number): boolean {
-        return releaseVassalOf(this, vassalId, true);
-    }
-
-    changeVassalType(vassalId: number, type: VassalType): boolean {
-        return changeVassalTypeOf(this, vassalId, type);
-    }
-
-    annexVassal(vassalId: number): boolean {
-        return annexVassalOf(this, 0, vassalId);
-    }
-
-    requestForeignAid(helperId?: number): boolean {
-        return requestForeignAidOf(this, 0, helperId);
-    }
+    // ---- alliances & requests (game/alliance.ts, game/requestHandlers.ts) ----
 
     respondDiplomaticRequest(requestId: number, accept: boolean): boolean {
         return respondDiplomaticRequestOf(this, requestId, accept);

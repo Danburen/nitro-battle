@@ -1,7 +1,7 @@
 /** Shared intel rules for how much of another nation's economy the player can see. */
 
 import { t } from "../i18n/index.ts";
-import { inSameAlliance, overlordOf } from "./access.ts";
+import { inSameAlliance } from "./access.ts";
 import { isAtWar } from "./diplomacy.ts";
 import type { ResourceRates } from "./economy.ts";
 import type { GameState } from "./types/state.ts";
@@ -59,9 +59,9 @@ function hasTradeAgreement(state: GameState, a: number, b: number): boolean {
 }
 
 /**
- * Visibility is a relation, not a difficulty slider: own data, allies, the
- * overlord/vassal pair, active trade partners and trade-minded nations show
- * exact figures. Enemies reveal nothing; everyone else only sees a trend.
+ * Visibility is a relation, not a difficulty slider: own data, allies, active
+ * trade partners and trade-minded nations show exact figures. Enemies reveal
+ * nothing; everyone else only sees a trend.
  */
 export function resourceVisibility(
     state: GameState, observerId: number, targetId: number, resource: TradeResource | "politics", net?: number,
@@ -75,9 +75,6 @@ export function resourceVisibility(
     }
 
     if (inSameAlliance(state, observerId, targetId)) return exact(t("game.resourceVisibility.reason.alliance"));
-    if (overlordOf(state, observerId) === targetId || overlordOf(state, targetId) === observerId) {
-        return exact(t("game.resourceVisibility.reason.vassal"));
-    }
     if (hasTradeAgreement(state, observerId, targetId)) return exact(t("game.resourceVisibility.reason.trade"));
     if (target.tendency === "trader") return exact(t("game.resourceVisibility.reason.trader"));
 

@@ -9,7 +9,6 @@ export {
     tendencyTraits,
     tendencyTuning,
     tendencyTuningOf,
-    vassalTuning,
 } from "./tendencies.ts";
 export type { AITrait, AITraitTone } from "./tendencies.ts";
-export type { AIAction, AIController, AITendencyId, AITendencyProfile, AITuning, VassalTuning } from "./types.ts";
+export type { AIAction, AIController, AITendencyId, AITendencyProfile, AITuning } from "./types.ts";

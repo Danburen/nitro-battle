@@ -11,11 +11,10 @@ import {
     ALLIANCE_CREATE_COST, allianceOf, canCreateAlliance, canInviteToAlliance,
     decideAllianceInvite, decideJoinRequest,
 } from "../../game/alliance.ts";
-import { VASSAL_PROFILES, VASSAL_UPGRADE_COST } from "../../game/vassal.ts";
-import { nationDisplayColor, overlordOf, vassalTypeOf } from "../../game/access.ts";
+import { nationDisplayColor } from "../../game/access.ts";
 import { REQUEST_COOLDOWN_DAYS, requestCooldownDays } from "../../game/requests.ts";
-import { TRADE_AGREEMENT_DAYS, tradePartners, tradeResourceKinds } from "../../game/trade.ts";
-import type { DiplomaticAction, DiplomaticActionKind, DiplomaticRequest, DiplomaticRequestKind } from "../../game/types/diplomacy.ts";
+import { tradePartners, tradeResourceKinds } from "../../game/trade.ts";
+import type { DiplomaticAction, DiplomaticActionKind, DiplomaticRequestKind } from "../../game/types/diplomacy.ts";
 import type { GameState } from "../../game/types/state.ts";
 import { escapeGameText, game, html, iconMaskStyle, rawHtml, setGameHtml } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
@@ -24,7 +23,7 @@ import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { nationOverviewBody, nationStats } from "../nation-info.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
-import { TRADE_KIND_LABEL, cadenceToken, proposalCooldownTip, resourceNames, transferList } from "../trade.ts";
+import { proposalCooldownTip, resourceNames } from "../trade.ts";
 import { gameHtml, scopedTexts } from "../view.ts";
 import { t } from "../../i18n/index.ts";
 
@@ -36,12 +35,6 @@ function diplomacyTexts() {
         nationFallback: ["nation.fallback"],
         nationTargetFallback: ["nation.targetFallback"],
         enemyFallback: ["enemy.fallback"],
-        overlordFallback: ["overlord.fallback"],
-        requestDemand: ["request.demand"],
-        requestContract: ["request.contract"],
-        requestAccept: ["request.accept"],
-        requestReject: ["request.reject"],
-        requestHead: ["request.head"],
         requestTooFrequent: ["request.tooFrequent"],
         tradeGive: ["trade.request.give"],
         tradeProvides: ["trade.provides"],
@@ -51,27 +44,6 @@ function diplomacyTexts() {
         statusAtWar: ["status.atWar"],
         statusTruce: ["status.truce"],
         statusAi: ["status.ai"],
-        vassalGeneric: ["vassal.generic"],
-        vassalHelpTitle: ["vassal.help.title"],
-        vassalTributeLabel: ["vassal.tributeLabel"],
-        vassalExpand: ["vassal.expand"],
-        vassalCollapse: ["vassal.collapse"],
-        vassalView: ["vassal.view"],
-        vassalReleaseLabel: ["vassal.release.label"],
-        vassalReleaseTip: ["vassal.release.tip"],
-        vassalChangeTypeLabel: ["vassal.changeType.label"],
-        vassalChangeTypeTip: ["vassal.changeType.tip"],
-        vassalAnnexLabel: ["vassal.annex.label"],
-        vassalAnnexTip: ["vassal.annex.tip"],
-        vassalOfferLabel: ["vassal.offer.label"],
-        vassalOfferButton: ["vassal.offer.button"],
-        vassalOfferSubmit: ["vassal.offer.submit"],
-        vassalOfferSubmitTip: ["vassal.offer.submitTip"],
-        vassalOfferCooperativeNote: ["vassal.offer.cooperativeNote"],
-        vassalOfferAutonomousNote: ["vassal.offer.autonomousNote"],
-        vassalDemandLabel: ["vassal.demand.label"],
-        vassalTypeCooperative: ["vassal.type.cooperative"],
-        vassalTypeAutonomous: ["vassal.type.autonomous"],
         allianceLabel: ["alliance.label"],
         allianceNone: ["alliance.none"],
         allianceHelpTitle: ["alliance.help.title"],
@@ -93,7 +65,6 @@ function diplomacyTexts() {
         projectTipPreparing: ["project.tip.preparing"],
         projectTipReady: ["project.tip.ready"],
         projectCancelHint: ["project.cancelHint"],
-        aidLabel: ["aid.label"],
         declareLabel: ["declare.label"],
         declareTargetFallback: ["declare.targetFallback"],
         declareTipReady: ["declare.tip.ready"],
@@ -120,8 +91,6 @@ function diplomacyTexts() {
         goalEnforceLabel: ["goal.enforce.label"],
         goalEnforceTip: ["goal.enforce.tip"],
         goalEnforceButton: ["goal.enforce.button"],
-        goalVassalizeLabel: ["goal.vassalize.label"],
-        goalVassalizeTip: ["goal.vassalize.tip"],
         actionsHead: ["actions.head"],
         peaceAcceptLabel: ["peace.accept.label"],
         peaceAcceptTip: ["peace.accept.tip"],
@@ -143,51 +112,17 @@ function diplomacyTexts() {
         toastCrafted: ["toast.crafted"],
         toastNone: ["toast.none"],
         toastSeparator: ["toast.separator"],
-        upgradeLabel: ["upgrade.label"],
     });
     return {
         ...s,
         craftConquest: (name: string) => t("panels.diplomacy.craft.conquest", { name }),
         craftAnnex: (name: string) => t("panels.diplomacy.craft.annex", { name }),
-        requestTitleDemand: (from: string) => t("panels.diplomacy.request.title.demand", { from }),
-        requestTitleOffer: (from: string) => t("panels.diplomacy.request.title.offer", { from }),
-        requestTitleAlliance: (from: string) => t("panels.diplomacy.request.title.alliance", { from }),
-        requestTitleUpgrade: (from: string) => t("panels.diplomacy.request.title.upgrade", { from }),
-        requestTitleCall: (from: string) => t("panels.diplomacy.request.title.call", { from }),
-        requestTitleAid: (from: string) => t("panels.diplomacy.request.title.aid", { from }),
-        requestTitleTrade: (from: string, kind: string) => t("panels.diplomacy.request.title.trade", { from, kind }),
-        requestDetailVassal: (demand: string, profile: string, blurb: string) =>
-            t("panels.diplomacy.request.detail.vassal", { demand, profile, blurb }),
-        requestDetailAlliance: (leader: string, count: number) =>
-            t("panels.diplomacy.request.detail.alliance", { leader, count }),
-        requestDetailUpgrade: (profile: string, blurb: string, cost: number) =>
-            t("panels.diplomacy.request.detail.upgrade", { profile, blurb, cost }),
-        requestDetailCall: (enemy: string) => t("panels.diplomacy.request.detail.call", { enemy }),
-        requestDetailAid: (overlordNote: string, contract: string) =>
-            t("panels.diplomacy.request.detail.aid", { overlordNote, contract }),
-        requestDetailTrade: (kind: string) => t("panels.diplomacy.request.detail.trade", { kind }),
-        tradeNote: (cadence: string, days: number) => t("panels.diplomacy.trade.request.note", { cadence, days }),
         statusWarAll: (name: string, enemies: string) => t("panels.diplomacy.status.war.all", { name, enemies }),
         statusWarOne: (name: string, enemy: string) => t("panels.diplomacy.status.war.one", { name, enemy }),
         statusTrade: (name: string, partner: string, count: number, kinds: string) =>
             t("panels.diplomacy.status.trade", { name, partner, count, kinds }),
-        statusVassalOf: (name: string, lord: string, type: string) =>
-            t("panels.diplomacy.status.vassal.of", { name, lord, type }),
         statusAtWarDays: (days: number) => t("panels.diplomacy.status.atWarDays", { days }),
         statusTruceDays: (days: number) => t("panels.diplomacy.status.truceDays", { days }),
-        vassalContract: (name: string) => t("panels.diplomacy.vassal.contract", { name }),
-        aidOverlord: (name: string) => t("panels.diplomacy.aid.overlord", { name }),
-        aidTip: (nation: string, overlord: string, days: number) =>
-            t("panels.diplomacy.aid.tip", { nation, overlord, days }),
-        vassalVassalOf: (name: string) => t("panels.diplomacy.vassal.vassalOf", { name }),
-        vassalOwned: (count: number) => t("panels.diplomacy.vassal.owned", { count }),
-        vassalViewTip: (name: string) => t("panels.diplomacy.vassal.viewTip", { name }),
-        vassalOfferTip: (name: string) => t("panels.diplomacy.vassal.offer.tip", { name }),
-        vassalDemandTip: (name: string) => t("panels.diplomacy.vassal.demand.tip", { name }),
-        upgradeConfirmBody: (lord: string, profile: string, cost: number) =>
-            t("panels.diplomacy.upgrade.confirmBody", { lord, profile, cost }),
-        upgradeRequirement: (cost: number, profile: string) =>
-            t("panels.diplomacy.upgrade.requirement", { cost, profile }),
         allianceMemberCount: (count: number) => t("panels.diplomacy.alliance.memberCount", { count }),
         allianceSummary: (leader: string, members: string) => t("panels.diplomacy.alliance.summary", { leader, members }),
         allianceLeaveTip: (days: number) => t("panels.diplomacy.alliance.leave.tip", { days }),
@@ -230,76 +165,7 @@ function diplomacyTexts() {
 }
 type DiplomacyTexts = ReturnType<typeof diplomacyTexts>;
 
-/** Pending-request copy: one row per kind, so a new request never means a new branch. */
-const REQUEST_TITLE: Record<DiplomaticRequestKind, (from: string, request: DiplomaticRequest, text: DiplomacyTexts) => string> = {
-    vassalize: (from, request, text) => request.demand ? text.requestTitleDemand(from) : text.requestTitleOffer(from),
-    alliance: (from, _request, text) => text.requestTitleAlliance(from),
-    upgrade: (from, _request, text) => text.requestTitleUpgrade(from),
-    call: (from, _request, text) => text.requestTitleCall(from),
-    aid: (from, _request, text) => text.requestTitleAid(from),
-    trade: (from, request, text) => text.requestTitleTrade(from, TRADE_KIND_LABEL[request.tradeKind ?? "exchange"]),
-};
-
-const REQUEST_DETAIL: Record<DiplomaticRequestKind, (state: GameState, request: DiplomaticRequest, text: DiplomacyTexts) => string> = {
-    vassalize: (_state, request, text) => {
-        const profile = VASSAL_PROFILES[request.vassalType ?? "autonomous"];
-        const demand = request.demand ? text.requestDemand : text.requestContract;
-        return text.requestDetailVassal(demand, profile.name, profile.blurb);
-    },
-    alliance: (state, request, text) => {
-        const alliance = state.alliances.find((entry) => entry.id === request.allianceId);
-        const leader = alliance
-            ? state.nations[alliance.leader]?.name ?? "?"
-            : state.nations[request.from]?.name ?? "?";
-        return text.requestDetailAlliance(leader, alliance?.members.length ?? 0);
-    },
-    upgrade: (_state, request, text) => {
-        const profile = VASSAL_PROFILES[request.vassalType ?? "cooperative"];
-        return text.requestDetailUpgrade(profile.name, profile.blurb, VASSAL_UPGRADE_COST);
-    },
-    call: (state, request, text) => {
-        const enemy = typeof request.enemy === "number" ? state.nations[request.enemy]?.name ?? text.enemyFallback : text.enemyFallback;
-        return text.requestDetailCall(enemy);
-    },
-    aid: (state, request, text) => {
-        const overlord = overlordOf(state, request.from);
-        const type = vassalTypeOf(state, request.from);
-        const contract = type ? text.vassalContract(VASSAL_PROFILES[type].name) : text.vassalGeneric;
-        const overlordNote = overlord >= 0 ? text.aidOverlord(state.nations[overlord].name) : "";
-        return text.requestDetailAid(overlordNote, contract);
-    },
-    trade: (_state, request, text) => text.requestDetailTrade(TRADE_KIND_LABEL[request.tradeKind ?? "exchange"]),
-};
-
-function requestTitle(state: GameState, request: DiplomaticRequest, text: DiplomacyTexts): string {
-    const from = state.nations[request.from]?.name ?? text.nationFallback;
-    return REQUEST_TITLE[request.kind](from, request, text);
-}
-
-function requestDetail(state: GameState, request: DiplomaticRequest, text: DiplomacyTexts): string {
-    return REQUEST_DETAIL[request.kind](state, request, text);
-}
-
-/** Trade requests carry structured transfers; render them as coloured resource rows. */
-function tradeRequestDetailHtml(request: DiplomaticRequest, text: DiplomacyTexts): string {
-    const give = request.tradeGive ?? [];
-    const receive = request.tradeReceive ?? [];
-    const giveLabel = text.tradeGive;
-    const providesLabel = text.tradeProvides;
-    const weProvideLabel = text.tradeWeProvide;
-    const note = text.tradeNote(cadenceToken("monthly"), TRADE_AGREEMENT_DAYS);
-    const lines: string[] = [];
-    if (request.tradeKind === "aid") {
-        lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${giveLabel}</span>${rawHtml(transferList(receive, "out"))}</div>`);
-    } else {
-        if (give.length) lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${providesLabel}</span>${rawHtml(transferList(give, "in"))}</div>`);
-        if (receive.length) lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${weProvideLabel}</span>${rawHtml(transferList(receive, "out"))}</div>`);
-    }
-    lines.push(html`<p class="trade-request-note">${note}</p>`);
-    return lines.join("");
-}
-
-/** Compact war / trade / vassal relationship strip between nation stats and 外交行动. */
+/** Compact war / trade relationship strip between nation stats and 外交行动. */
 function statusBarHtml(state: GameState, nationId: number, text: DiplomacyTexts): string {
     const nation = state.nations[nationId];
     if (!nation) return "";
@@ -328,32 +194,6 @@ function statusBarHtml(state: GameState, nationId: number, text: DiplomacyTexts)
         rows.push(html`<div class="diplo-status-row"><span class="icon-glyph diplo-status-icon diplo-status-icon--trade" aria-hidden="true" ${rawHtml(iconMaskStyle("trade"))}></span><span class="diplo-status-items">${rawHtml(flags)}</span></div>`);
     }
     return rows.length ? html`<div class="diplo-status" aria-label="${label}">${rawHtml(rows.join(""))}</div>` : "";
-}
-
-function requestsHtml(state: GameState, text: DiplomacyTexts): string {
-    const requests = state.diplomaticRequests.filter((request) => request.to === 0 && request.expiresDay > state.day);
-    if (!requests.length) return "";
-    const headLabel = text.requestHead;
-    const acceptLabel = text.requestAccept;
-    const rejectLabel = text.requestReject;
-    const rows = requests.map((request) => {
-        const from = state.nations[request.from];
-        if (!from) return "";
-        const title = requestTitle(state, request, text);
-        const remaining = text.timeRemaining(Math.max(0, request.expiresDay - state.day));
-        const detail = request.kind === "trade" ? tradeRequestDetailHtml(request, text) : html`${requestDetail(state, request, text)}`;
-        const disabled = state.winner === null ? "" : " disabled";
-        return html`<div class="diplo-request" data-request-id="${request.id}">
-            <div class="diplo-request-head">${rawHtml(nationFlagHtmlFor(state, request.from, 20))}<b>${title}</b>
-                <span class="diplo-request-days">${remaining}</span></div>
-            <div class="diplo-request-body">${rawHtml(detail)}</div>
-            <div class="diplo-request-actions">
-                <button class="btn btn-primary" data-action="respond-request" data-request="${request.id}" data-accept="1" ${rawHtml(disabled)}>${acceptLabel}</button>
-                <button class="btn btn-outline" data-action="respond-request" data-request="${request.id}" data-accept="0" ${rawHtml(disabled)}>${rejectLabel}</button>
-            </div>
-        </div>`;
-    }).join("");
-    return html`<div class="diplo-requests"><div class="diplo-requests-head">${headLabel}</div>${rawHtml(rows)}</div>`;
 }
 
 function readyActions(state: GameState, nationId: number): DiplomaticAction[] {
@@ -434,7 +274,7 @@ function allianceActionsHtml(state: GameState, nationId: number, text: Diplomacy
             const label = text.allianceCreateLabel;
             buttons.push(html`<button class="btn btn-outline" data-action="create-alliance" ${rawHtml(tooltipAttrs(label, text.allianceCreateTip(ALLIANCE_CREATE_COST)))}>${label}</button>`);
         }
-        if (targetAlliance && overlordOf(state, 0) < 0) {
+        if (targetAlliance) {
             const leader = state.nations[targetAlliance.leader];
             const joinTip = decisionTooltipAttrs(
                 text.allianceJoinTip(escapeGameText(leader?.name ?? text.allianceLeaderFallback), REQUEST_COOLDOWN_DAYS),
@@ -560,7 +400,6 @@ function relationsHtml(state: GameState, target: number | null, text: DiplomacyT
             <span class="status-pill ${wars ? "war" : "idle"}">${warsText}</span>
             <span class="status-pill ${ready ? "ready" : "idle"}">${readyText}</span>
         </div>
-        ${rawHtml(requestsHtml(state, text))}
         <div class="diplo-swatches" role="tablist" aria-label="${text.overviewTargets}">${rawHtml(tabs)}</div>
         ${rawHtml(state.winner !== null ? html`<p class="diplo-requirement">${text.overviewEnded}</p>` : "")}
         ${rawHtml(target !== null ? nationHtml(state, target, text) : html`<p class="diplo-note">${text.overviewNoTarget}</p>`)}

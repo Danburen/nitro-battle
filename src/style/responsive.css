@@ -47,7 +47,7 @@
     }
 
     .hud-bl {
-        bottom: 84px;
+        bottom: calc(12px * var(--site-space, 1));
         width: 300px;
         max-height: 52dvh;
     }

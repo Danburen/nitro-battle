@@ -1,5 +1,5 @@
-import { activeSupplyCenter, infrastructureLevel, infrastructureSupplyMultiplier, supplySourceRange } from "./economy.ts";
-import { SUPPLY_ATTACK_MIN_FACTOR, SUPPLY_ORG_MIN_FACTOR, SUPPLY_RANGE_CENTER } from "./types/economy.ts";
+import { activeSupplyCenter, infrastructureLevel, infrastructureSupplyBonus, supplySourceRange } from "./economy.ts";
+import { SUPPLY_CENTER_BONUS, SUPPLY_ORG_MIN_FACTOR, SUPPLY_RANGE_CENTER } from "./types/economy.ts";
 import type { GameState } from "./types/state.ts";
 import type { SupplyMap } from "./types/economy.ts";
 
@@ -43,10 +43,10 @@ export function computeSupply(state: GameState): SupplyMap {
         }
     }
     for (let site = 0; site < count; site++) {
-        // Strongest overlap only, including where a city supplies the base.
-        const u = centerBoost[site];
-        level[site] = (baseLevel[site] + 0.10 * u) * (1 + 0.20 * u) *
-            infrastructureSupplyMultiplier(infrastructureLevel(state, site));
+        // Distance sets the base; center and infrastructure add points, but 100% is the ceiling.
+        const supply = baseLevel[site] + SUPPLY_CENTER_BONUS * centerBoost[site]
+            + infrastructureSupplyBonus(infrastructureLevel(state, site));
+        level[site] = Math.max(0, Math.min(1, supply));
     }
     return { level, distance, sources };
 }
@@ -67,12 +67,8 @@ export function supplyDistance(state: GameState, site: number): number {
     return ensureSupply(state).distance[site];
 }
 
-export function supplyAttackFactor(state: GameState, site: number): number {
-    const level = Math.max(0, Math.min(1, supplyLevel(state, site)));
-    return SUPPLY_ATTACK_MIN_FACTOR + (1 - SUPPLY_ATTACK_MIN_FACTOR) * level;
-}
-
-export function supplyOrgFactor(state: GameState, site: number): number {
+/** Org and garrison recovery speed only; combat strength never reads supply. */
+export function supplyRecoveryFactor(state: GameState, site: number): number {
     const level = Math.max(0, Math.min(1, supplyLevel(state, site)));
     return SUPPLY_ORG_MIN_FACTOR + (1 - SUPPLY_ORG_MIN_FACTOR) * level;
 }

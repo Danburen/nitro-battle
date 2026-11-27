@@ -5,7 +5,7 @@ import type { TabId } from "../../ui/context.ts";
 import { getLocale, isLocale, setLocale } from "../../i18n/index.ts";
 import { requireUI } from "../helpers.ts";
 
-const PANELS: readonly TabId[] = ["deploy", "construction", "policy", "diplomacy", "trade", "expansion"];
+const PANELS: readonly TabId[] = ["deploy", "construction", "policy", "diplomacy", "trade", "expansion", "stats"];
 
 export function registerUICommands(registry: CommandRegistry<DebugContext>): void {
     registry.register({

@@ -45,8 +45,6 @@ export interface GameState {
     nextTradeId: number;
     /** Symmetric rejection cooldown matrix for alliance invitations; -1 when free. */
     readonly allianceCooldown: number[][];
-    /** Symmetric cooldown matrix for vassalization offers; -1 when free. */
-    readonly vassalCooldown: number[][];
     /** Per request kind, symmetric player-to-nation rejection cooldowns; -1 when free. */
     readonly requestCooldown: Record<DiplomaticRequestKind, number[][]>;
     nextDiplomaticActionId: number;

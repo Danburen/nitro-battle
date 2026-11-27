@@ -2,16 +2,13 @@ import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
 import { checkVictory, transferControl } from "./conquest.ts";
 import { advanceDiplomacy, dropOffers, isAtWar, setWar } from "./diplomacy.ts";
-import { hasMilitaryAccess, overlordOf, vassalsOf } from "./access.ts";
-import { tendencyProfileOf } from "./ai/tendencies.ts";
-import { canAnnexVassal, setVassal, VASSAL_PROFILES } from "./vassal.ts";
+import { hasMilitaryAccess } from "./access.ts";
 import { refreshGarrisonCapacity } from "./battle.ts";
-import { isHostileProvince } from "./rules.ts";
 import { clampResources, resourceRates } from "./economy.ts";
 import { periodicDistance } from "./terrain/voronoi/index.ts";
 import { MAX_HP, REGIMENT_CAP, UNIT_PROFILES } from "./types/unit.ts";
 import type { GameState } from "./types/state.ts";
-import type { VassalType, War } from "./types/diplomacy.ts";
+import type { War } from "./types/diplomacy.ts";
 
 function capitulated(state: GameState, nation: number, opponent: number): boolean {
     const territory = state.provinces.filter((province) => province.legalOwner === nation);
@@ -174,35 +171,17 @@ export function settlePeace(core: GameCore, a: number, b: number): void {
     finishTreaty(core, owners, capitals, a, b);
 }
 
-export function enforceWarGoal(
-    core: GameCore, nation: number, target: number, vassalType?: VassalType,
-): boolean {
+export function enforceWarGoal(core: GameCore, nation: number, target: number): boolean {
     const state = core.state;
     if (state.winner !== null || !isAtWar(state, nation, target)) return false;
     const war = state.wars.find((entry) => entry.aggressor === nation && entry.defender === target);
     if (!war || !warGoalProgress(state, war).canEnforce) return false;
-    // Oppressive vassalage is a peace term of a war of annexation: no land changes hands.
-    if (vassalType !== undefined && (war.goal !== "annex" || overlordOf(state, target) >= 0 ||
-        overlordOf(state, nation) >= 0 || vassalsOf(state, target).length > 0)) return false;
     const owners = state.provinces.map((province) => province.owner);
     const capitals = state.provinces.map((province) => province.isCapital);
     const sites = war.goal === "annex"
         ? state.provinces.filter((province) => province.legalOwner === target).map((province) => province.site)
         : war.targetSites;
     endPairWar(core, nation, target);
-    if (vassalType !== undefined) {
-        restorePairTerritory(core, nation, target);
-        if (!setVassal(core, target, nation, vassalType)) return false;
-        core.log(t("game.settlement.forcedVassal", {
-            nation: core.nationChip(nation), target: core.nationChip(target),
-            type: VASSAL_PROFILES[vassalType].name,
-        }), "diplo", nation, true, {
-            kind: "peace",
-            nation,
-        });
-        finishTreaty(core, owners, capitals, nation, target);
-        return true;
-    }
     for (const site of sites) {
         const province = state.provinces[site];
         if (province.legalOwner !== target) continue;
@@ -222,50 +201,11 @@ export function enforceWarGoal(
     return true;
 }
 
-/**
- * Overlord absorbs a docile vassal without a war: its land and armies join the
- * overlord, then the normal treaty cleanup retires the now-landless nation.
- */
-export function annexVassal(core: GameCore, overlordId: number, vassalId: number): boolean {
-    const state = core.state;
-    if (!canAnnexVassal(state, vassalId, overlordId)) return false;
-    const owners = state.provinces.map((province) => province.owner);
-    const capitals = state.provinces.map((province) => province.isCapital);
-
-    // Reassign armies before retiring the vassal so they survive as overlord armies.
-    for (const [id, army] of state.armies) {
-        if (army.nation !== vassalId) continue;
-        state.armies.set(id, { ...army, nation: overlordId, march: null });
-    }
-    for (const province of state.provinces) {
-        if (province.legalOwner !== vassalId) continue;
-        province.legalOwner = overlordId;
-        transferControl(core, province.site, overlordId);
-    }
-    const vassal = state.nations[vassalId];
-    vassal.overlord = -1;
-    vassal.vassalType = undefined;
-    vassal.independence = undefined;
-    vassal.tributeRate = undefined;
-    for (let i = state.diplomaticRequests.length - 1; i >= 0; i--) {
-        const request = state.diplomaticRequests[i];
-        if (request.from === vassalId || request.to === vassalId) state.diplomaticRequests.splice(i, 1);
-    }
-    core.log(t("game.settlement.annexVassal", {
-        overlord: core.nationChip(overlordId), vassal: core.nationChip(vassalId),
-    }), "diplo", overlordId, true, {
-        kind: "annex",
-        nation: overlordId,
-    });
-    finishTreaty(core, owners, capitals, overlordId, vassalId);
-    return true;
-}
-
 export function resolveWarOutcomes(core: GameCore): void {
     for (const war of [...core.state.wars]) {
         if (!isAtWar(core.state, war.aggressor, war.defender)) continue;
         if (warGoalProgress(core.state, war).canEnforce) {
-            enforceWarGoal(core, war.aggressor, war.defender, prefersOppressiveVassalage(core.state, war) ? "oppressive" : undefined);
+            enforceWarGoal(core, war.aggressor, war.defender);
         } else if (capitulated(core.state, war.aggressor, war.defender)) {
             core.log(t("game.settlement.attackFailed", {
                 aggressor: core.nationChip(war.aggressor), defender: core.nationChip(war.defender),
@@ -276,19 +216,4 @@ export function resolveWarOutcomes(core: GameCore): void {
             settlePeace(core, war.aggressor, war.defender);
         }
     }
-}
-
-/**
- * Expansionist AI victors often prefer a tribute state to a new province,
- * except against the final rival where annexation is the only winning move.
- */
-function prefersOppressiveVassalage(state: GameState, war: War): boolean {
-    if (war.goal !== "annex") return false;
-    const aggressor = state.nations[war.aggressor];
-    const target = state.nations[war.defender];
-    if (!aggressor?.alive || aggressor.isPlayer || !target?.alive) return false;
-    if (overlordOf(state, target.id) >= 0 || overlordOf(state, aggressor.id) >= 0) return false;
-    if (vassalsOf(state, target.id).length > 0) return false;
-    if (tendencyProfileOf(aggressor.tendency).expansion < 4) return false;
-    return state.nations.filter((nation) => nation.alive && nation.id !== war.aggressor).length > 1;
 }

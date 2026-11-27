@@ -7,7 +7,8 @@ import {
     POPULATION_DECLINE_BASE, POPULATION_GROWTH_BASE, POPULATION_GROWTH_FOOD_RATIO, POPULATION_MAX, POPULATION_MIN, PP_CAP,
     RAW_PER_PROD_FACTORY, RESOURCE_CAPS,
     RESOURCE_INFRASTRUCTURE_BASE, RESOURCE_INFRASTRUCTURE_PER_LEVEL, SHORTAGE_FACTOR_MIN,
-    STRATEGIC_PER_PROD_FACTORY, SUPPLY_RANGE_CAPITAL, SUPPLY_RANGE_CITY, SUPPLY_RANGE_CENTER,
+    STRATEGIC_PER_PROD_FACTORY, SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL, SUPPLY_RANGE_CAPITAL,
+    SUPPLY_RANGE_CITY, SUPPLY_RANGE_CENTER,
 } from "./types/economy.ts";
 import { NEUTRAL } from "./types/world.ts";
 import { UNIT_PROFILES, UnitKind } from "./types/unit.ts";
@@ -107,8 +108,8 @@ export function infrastructureMoveMultiplier(level: number): number {
     return 1 - 0.05 * clampInfrastructure(level);
 }
 
-export function infrastructureSupplyMultiplier(level: number): number {
-    return 1 + 0.05 * clampInfrastructure(level);
+export function infrastructureSupplyBonus(level: number): number {
+    return SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL * clampInfrastructure(level);
 }
 
 export function buildingCount(region: StateRegion, kind: StateBuildingKind): number {
@@ -652,7 +653,7 @@ export function canTrain(state: GameState, nationId: number, kind: UnitKind): bo
     const nation = state.nations[nationId];
     if (!nation?.alive) return false;
     const profile = UNIT_PROFILES[kind];
-    return nation.funds >= profile.cost && nation.industry >= profile.industryCost;
+    return nation.funds >= profile.cost && nation.industry >= profile.industryCost && nation.manpower >= profile.manpowerCost;
 }
 
 export const REINFORCE_COST: Readonly<Record<UnitKind, { funds: number; manpower: number; industry: number }>> = {

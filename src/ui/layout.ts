@@ -88,6 +88,7 @@ export function mountLayout(app: HTMLElement): void {
                     <button id="btn-home" class="btn btn-icon" title="${t("misc.layout.action.home")}" aria-label="${t("misc.layout.action.home")}">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.2 1.5 6.5V14a.8.8 0 0 0 .8.8h4V10h3.4v4.8h4a.8.8 0 0 0 .8-.8V6.5Z"/></svg>
                     </button>
+                    <button id="btn-report" class="btn btn-icon" title="${t("misc.layout.action.report")}" aria-label="${t("misc.layout.action.report")}" aria-expanded="false" aria-controls="report-pop"><span class="resource-icon" aria-hidden="true" ${iconMaskStyle("war")}></span></button>
                     <button id="btn-help" class="btn btn-icon" title="${t("misc.layout.action.manual")}" aria-label="${t("misc.layout.action.manual")}">?</button>
                     <button id="btn-sound" class="btn btn-icon" aria-label="${t("misc.layout.action.mute")}"></button>
                     <button id="btn-settings" class="btn btn-icon" title="${t("misc.layout.action.settings")}" aria-label="${t("misc.layout.action.settings")}" aria-expanded="false" aria-controls="settings-pop">
@@ -98,6 +99,7 @@ export function mountLayout(app: HTMLElement): void {
                     <div class="brief-start-hint hidden" id="brief-start-hint" role="status"></div>
                 </div>
             </div>
+            <div class="top-requests-slot" id="top-requests" aria-live="polite"></div>
 
                 <div class="claim-manage-banner hidden" id="claim-manage-banner" role="status">${t("misc.layout.claimBanner")}</div>
 
@@ -119,10 +121,22 @@ export function mountLayout(app: HTMLElement): void {
                     </span>
                 </div>
                 <div class="settings-row">
+                    <span class="settings-label">${t("misc.layout.settings.showFps")}</span>
+                    <span class="settings-control settings-seg-group" role="group" aria-label="${t("misc.layout.settings.showFpsHint")}">
+                        <button class="settings-seg" data-action="fps-toggle" data-fps="on" aria-pressed="false" title="${t("misc.layout.settings.showFpsHint")}">${t("misc.common.on")}</button>
+                        <button class="settings-seg" data-action="fps-toggle" data-fps="off" aria-pressed="true" title="${t("misc.layout.settings.showFpsHint")}">${t("misc.common.off")}</button>
+                    </span>
+                </div>
+                <div class="settings-row">
                     <span class="settings-label">${t("misc.layout.settings.restoreDefaults")}</span>
                     <span class="settings-control"><button class="btn btn-sm" data-action="color-reset">${t("misc.layout.settings.resetColor")}</button></span>
                 </div>
                 <p class="settings-note">${t("misc.layout.settings.colorNote")}</p>
+            </div>
+
+            <div class="report-pop hidden" id="report-pop" role="dialog" aria-label="${t("misc.feed.historyTitle")}">
+                <div class="settings-head"><span>${t("misc.feed.historyTitle")}</span><button class="settings-x" data-action="report-close" aria-label="${t("misc.feed.close")}">×</button></div>
+                <div class="report-history" id="report-history"></div>
             </div>
 
             <div class="hud-corner hud-tl">
@@ -135,6 +149,7 @@ export function mountLayout(app: HTMLElement): void {
                         <button class="tab active" data-tab="diplomacy">${t("misc.layout.tab.diplomacy")}</button>
                         <button class="tab" data-tab="trade">${t("misc.layout.tab.trade")}</button>
                         <button class="tab" data-tab="expansion">${t("misc.layout.tab.expansion")}</button>
+                        <button class="tab" data-tab="stats">${t("panels.nation.tab.ranking")}</button>
                     </nav>
                     <section class="panel dock-panel hidden" id="deploy-panel"></section>
                     <section class="panel dock-panel hidden" id="construction-panel"></section>
@@ -142,6 +157,7 @@ export function mountLayout(app: HTMLElement): void {
                     <section class="panel dock-panel hidden" id="diplomacy-panel"></section>
                     <section class="panel dock-panel hidden" id="trade-panel"></section>
                     <section class="panel dock-panel hidden" id="expansion-panel"></section>
+                    <section class="panel dock-panel hidden" id="stats-panel"></section>
                 </div>
                 <section class="panel map-legend hidden" id="map-legend" aria-label="${t("misc.layout.mapLegend")}"></section>
             </div>
@@ -149,12 +165,11 @@ export function mountLayout(app: HTMLElement): void {
             <section class="panel brief-panel hidden" id="brief-panel" aria-label="${t("misc.layout.nationDetail")}"></section>
 
             <div class="hud-feed">
-                <div class="feed-bar">
-                    <span class="feed-title"><span class="resource-icon" aria-hidden="true" ${iconMaskStyle("war")}></span>${t("misc.layout.feedTitle")}</span>
-                    <button class="feed-toggle" id="feed-toggle" data-action="feed-toggle" title="${t("misc.feed.toggleTip")}" aria-label="${t("misc.feed.toggle.expand")}">▾</button>
-                </div>
                 <div class="feed-live" id="feed-live"></div>
-                <div class="feed-history hidden" id="feed-history"></div>
+            </div>
+
+            <div class="hud-corner hud-tr">
+                <section class="panel arm-edit-panel" id="army-edit-panel"></section>
             </div>
 
             <div class="hud-corner hud-bl">
@@ -162,11 +177,23 @@ export function mountLayout(app: HTMLElement): void {
             </div>
 
             <div class="map-layers" id="map-layers">
-                <button class="map-layers-toggle" data-action="layers-toggle" aria-expanded="true" aria-controls="map-layer-options">${t("misc.layout.layers")} · <span id="map-layer-name">${t("misc.common.area.province")}</span><span id="map-layer-chevron">▾</span></button>
+                <button class="map-layers-toggle" data-action="layers-toggle" aria-label="${t("misc.layout.layers")}" title="${t("misc.layout.layers")}" aria-expanded="true" aria-controls="map-layer-options">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5 8 2l6 2.5L8 7 2 4.5Z"/><path d="m2 8 6 2.5L14 8M2 11.5 8 14l6-2.5"/></svg>
+                    <span id="map-layer-name">${t("misc.common.area.province")}</span><span id="map-layer-chevron">▾</span>
+                </button>
                 <div class="map-layer-options" id="map-layer-options" role="group" aria-label="${t("misc.layout.mapMode")}">
-                    <button class="map-layer active" data-action="map-mode" data-mode="province" aria-pressed="true">${t("misc.layout.layer.province")}<span>${t("misc.layout.layer.provinceHint")}</span></button>
-                    <button class="map-layer" data-action="map-mode" data-mode="state" aria-pressed="false">${t("misc.layout.layer.state")}<span>${t("misc.layout.layer.stateHint")}</span></button>
-                    <button class="map-layer" data-action="color-mode" data-color="resource" aria-pressed="false">${t("misc.colorMode.resource")}<span>${t("misc.layout.layer.resourceHint")}</span></button>
+                    <button class="map-layer active" data-action="map-mode" data-mode="province" aria-pressed="true" aria-label="${t("misc.layout.layer.province")} · ${t("misc.layout.layer.provinceHint")}">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+                        <span>${t("misc.layout.layer.province")}</span>
+                    </button>
+                    <button class="map-layer" data-action="map-mode" data-mode="state" aria-pressed="false" aria-label="${t("misc.layout.layer.state")} · ${t("misc.layout.layer.stateHint")}">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2.5 3h11v10h-11z"/><path d="M6 3v10M10 3v10M2.5 7h11"/></svg>
+                        <span>${t("misc.layout.layer.state")}</span>
+                    </button>
+                    <button class="map-layer" data-action="color-mode" data-color="resource" aria-pressed="false" aria-label="${t("misc.colorMode.resource")} · ${t("misc.layout.layer.resourceHint")}">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="m8 1.8 5 4.2-2 7.2H5L3 6l5-4.2Z"/><path d="M3 6h10M5 13l3-7 3 7"/></svg>
+                        <span>${t("misc.colorMode.resource")}</span>
+                    </button>
                 </div>
             </div>
 

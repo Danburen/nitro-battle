@@ -1,5 +1,5 @@
 import { t } from "../i18n/index.ts";
-import type { DiplomaticRequest, DiplomaticRequestKind, VassalType } from "./types/diplomacy.ts";
+import type { DiplomaticRequest, DiplomaticRequestKind } from "./types/diplomacy.ts";
 import type { TradeKind, TradeTransfer } from "./types/trade.ts";
 import type { GameState } from "./types/state.ts";
 
@@ -9,15 +9,11 @@ export const DIPLOMATIC_REQUEST_DAYS = 5;
 export const REQUEST_COOLDOWN_DAYS = 5;
 
 export const REQUEST_LABEL: Readonly<Record<DiplomaticRequestKind, string>> = {
-    get vassalize() { return t("game.requests.vassalize"); },
     get alliance() { return t("game.requests.alliance"); },
-    get aid() { return t("game.requests.aid"); },
-    get upgrade() { return t("game.requests.upgrade"); },
-    get call() { return t("game.requests.call"); },
     get trade() { return t("game.requests.trade"); },
 };
 
-const REQUEST_KINDS = ["vassalize", "alliance", "aid", "upgrade", "call", "trade"] as const satisfies readonly DiplomaticRequestKind[];
+const REQUEST_KINDS = ["alliance", "trade"] as const satisfies readonly DiplomaticRequestKind[];
 
 /** Fresh -1 matrices for every request type; world generation and fixtures share this. */
 export function createRequestCooldown(nationCount: number): Record<DiplomaticRequestKind, number[][]> {
@@ -34,7 +30,7 @@ function living(state: GameState, nation: number): boolean {
 export function createDiplomaticRequest(
     state: GameState, kind: DiplomaticRequestKind, from: number, to: number,
     extra: {
-        vassalType?: VassalType; allianceId?: number; demand?: boolean; enemy?: number;
+        allianceId?: number;
         tradeKind?: TradeKind; tradeGive?: readonly TradeTransfer[]; tradeReceive?: readonly TradeTransfer[];
         tradeDays?: number; resolveDay?: number;
     } = {},
@@ -44,7 +40,7 @@ export function createDiplomaticRequest(
         request.kind === kind && request.from === from && request.to === to)) return null;
     const request: DiplomaticRequest = {
         id: state.nextRequestId++, kind, from, to,
-        vassalType: extra.vassalType, allianceId: extra.allianceId, demand: extra.demand, enemy: extra.enemy,
+        allianceId: extra.allianceId,
         tradeKind: extra.tradeKind, tradeGive: extra.tradeGive, tradeReceive: extra.tradeReceive,
         tradeDays: extra.tradeDays, resolveDay: extra.resolveDay,
         createdDay: state.day, expiresDay: state.day + DIPLOMATIC_REQUEST_DAYS,

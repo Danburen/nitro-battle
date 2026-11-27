@@ -5,7 +5,7 @@ import { garrisonRecoveryRate } from "./battle.ts";
 import { recruitRegiment, resolveProvinceClashes } from "./provinceArmy.ts";
 import { advanceDiplomacy, runAIDiplomacy, tickDiplomaticUpkeep } from "./diplomacy.ts";
 import { runAIAlliances, tickAlliances } from "./alliance.ts";
-import { expireDiplomaticRequests } from "./vassal.ts";
+import { expireDiplomaticRequests } from "./requestHandlers.ts";
 import { runAITrade, tickTradeAgreements } from "./trade.ts";
 import { resolveWarOutcomes } from "./settlement.ts";
 import { resolvePlayerProposals } from "./proposals.ts";
@@ -13,7 +13,7 @@ import { clampResources, occupationGrowth, resourceChain } from "./economy.ts";
 import type { ResourceChain } from "./economy.ts";
 import { advancePolicySwitches, tickPolicyUpkeep } from "./policy.ts";
 import { enqueueBuild, enqueueProvinceBuild, processConstruction, processDeployments, reinforceArmy, setFactoryProduction } from "./production.ts";
-import { computeSupply, supplyLevel, supplyOrgFactor } from "./supply.ts";
+import { computeSupply, supplyLevel, supplyRecoveryFactor } from "./supply.ts";
 import { DAYS_PER_SEASON, NEUTRAL, SEASONS } from "./types/world.ts";
 import { ORG_MAX, ORG_REGEN, REINFORCE_MIN_SUPPLY, UNPAID_UPKEEP_ORG_PENALTY } from "./types/organization.ts";
 import { POPULATION_MAX, POPULATION_MIN, STABILITY_DRIFT, STRATEGIC_SHORTAGE_ORG_PENALTY } from "./types/economy.ts";
@@ -159,13 +159,13 @@ function advanceDay(core: GameCore): void {
         if (province.garrisonMax <= 0 || province.garrison >= province.garrisonMax) continue;
         province.garrison = Math.min(
             province.garrisonMax,
-            province.garrison + Math.ceil(province.garrisonMax * garrisonRecoveryRate(province)),
+            province.garrison + Math.ceil(province.garrisonMax * garrisonRecoveryRate(province) * supplyRecoveryFactor(state, province.site)),
         );
     }
 
     // Org regen and paid reinforcement for every province army.
     for (const army of state.armies.values()) {
-        army.org = Math.min(ORG_MAX, army.org + ORG_REGEN * supplyOrgFactor(state, army.province));
+        army.org = Math.min(ORG_MAX, army.org + ORG_REGEN * supplyRecoveryFactor(state, army.province));
         if (!unpaid.has(army.nation) && supplyLevel(state, army.province) >= REINFORCE_MIN_SUPPLY) {
             reinforceArmy(core, army);
         }

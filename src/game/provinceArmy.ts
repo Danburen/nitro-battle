@@ -18,6 +18,15 @@ import type { BattleReport } from "./types/log.ts";
 
 export const PROVINCE_STANCES: readonly ProvinceStance[] = ["auto", "defend", "attack"];
 
+/** National manpower drawn per point of regiment HP lost in combat. Deliberately mild for now. */
+export const COMBAT_MANPOWER_PER_HP = 1;
+
+function spendManpower(state: GameState, nationId: number, hpLost: number): void {
+    const nation = state.nations[nationId];
+    if (!nation || hpLost <= 0) return;
+    nation.manpower = Math.max(0, nation.manpower - hpLost * COMBAT_MANPOWER_PER_HP);
+}
+
 /** Troop ceiling: national population × conscription share × coefficient. */
 export function armyUnitCap(state: GameState, nationId: number): number {
     const nation = state.nations[nationId];
@@ -67,7 +76,7 @@ export function setProvinceStance(core: GameCore, site: number, stance: Province
     return true;
 }
 
-/** Immediately raise one regiment in an owned province; costs cap, funds and industry. */
+/** Immediately raise one regiment in an owned province; costs cap, funds, industry and manpower. */
 export function recruitRegiment(core: GameCore, nationId: number, kind: UnitKind, site: number): boolean {
     const state = core.state;
     const province = state.provinces[site];
@@ -79,9 +88,11 @@ export function recruitRegiment(core: GameCore, nationId: number, kind: UnitKind
     if (occupant && occupant.nation === nationId && occupant.regiments.length >= REGIMENT_CAP) return false;
     const profile = UNIT_PROFILES[kind];
     if (nation.funds < profile.cost || nation.industry < profile.industryCost) return false;
+    if (nation.manpower < profile.manpowerCost) return false;
 
     nation.funds -= profile.cost;
     nation.industry -= profile.industryCost;
+    nation.manpower -= profile.manpowerCost;
     let armyId: number;
     if (occupant && occupant.nation === nationId) {
         occupant.regiments.push({ id: state.nextRegimentId++, kind, hp: MAX_HP });
@@ -90,12 +101,6 @@ export function recruitRegiment(core: GameCore, nationId: number, kind: UnitKind
         armyId = spawnArmy(state, nationId, site, [kind], DEPLOY_ORG).id;
     }
     state.stats.recruited++;
-    core.log(t("game.provinceArmy.recruit", {
-        nation: core.nationChip(nationId), unit: profile.name, province: province.name,
-    }), "econ", nationId, false, {
-        kind: "production", nation: nationId, province: province.name, site,
-        items: [{ label: profile.name, count: 1 }],
-    });
     core.emit({ type: "deploy", province: site, armyId, nationId, kind });
     core.emit({ type: "state" });
     return true;
@@ -210,23 +215,30 @@ function resolveClash(core: GameCore, target: number, attackerSites: readonly nu
 
     province.garrison = Math.max(0, province.garrison - Math.round(defenderLossPool * garrisonShare));
     let defenderLoss = garrisonBefore - province.garrison;
+    let defenderHpLost = 0;
     if (defenderArmy) {
         const before = defenderArmy.regiments.length;
-        defenderLoss += applyDamage(defenderArmy.regiments, defenderLossPool * (1 - garrisonShare));
+        defenderHpLost = applyDamage(defenderArmy.regiments, defenderLossPool * (1 - garrisonShare));
+        defenderLoss += defenderHpLost;
         defenderArmy.regiments = defenderArmy.regiments.filter((regiment) => regiment.hp > 0);
         defenderLoss += before - defenderArmy.regiments.length;
         defenderArmy.org = Math.max(0, defenderArmy.org - 8);
+        spendManpower(state, defenderArmy.nation, defenderHpLost);
     }
 
     let attackerLoss = 0;
+    let attackerHpLost = 0;
     for (const army of attackers) {
         const share = attackPower > 0 ? armyPower(army, true) / attackPower : 1 / attackers.length;
         const before = army.regiments.length;
-        attackerLoss += applyDamage(army.regiments, attackerLossPool * share);
+        const hpLost = applyDamage(army.regiments, attackerLossPool * share);
+        attackerHpLost += hpLost;
+        attackerLoss += hpLost;
         army.regiments = army.regiments.filter((regiment) => regiment.hp > 0);
         attackerLoss += before - army.regiments.length;
         army.org = Math.max(0, army.org - 6);
     }
+    spendManpower(state, nationId, attackerHpLost);
 
     const defendersLeft = !!defenderArmy && defenderArmy.regiments.length > 0;
     const captured = province.garrison <= 0 && !defendersLeft;

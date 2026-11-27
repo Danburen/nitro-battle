@@ -1,22 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Camera } from "../render/index.ts";
+import { Camera, MIN_MAX_ZOOM } from "../render/index.ts";
 
 const near = (actual: number, expected: number, epsilon = 1e-9): void => {
     assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} != ${expected}`);
 };
 
-test("zoom-in ceiling keeps the visible strip at least as wide as the map's short side", () => {
+test("zoom-in ceiling keeps enough magnification for map sprites", () => {
     const camera = new Camera(1400, 900);
     camera.fit(1600, 900);
-    const ceiling = 1600 / 900;
-    near(camera.maxZoom, ceiling);
+    near(camera.maxZoom, Math.max(MIN_MAX_ZOOM, 1600 / 900));
     camera.zoomAt(800, 450, 40, 1600, 900);
-    near(camera.zoom, ceiling);
+    near(camera.zoom, camera.maxZoom);
     // One more wheel tick cannot push past the ceiling.
     camera.zoomAt(800, 450, 4, 1600, 900);
-    near(camera.zoom, ceiling);
-    assert.ok(1600 / camera.zoom >= 900 - 1e-9, "visible world strip is narrower than the map short side");
+    near(camera.zoom, camera.maxZoom);
+    assert.ok(camera.zoom >= MIN_MAX_ZOOM, "zoom-in ceiling dropped below the sprite detail floor");
 });
 
 test("the zoom-out floor keeps the viewport smaller than the toroidal map", () => {
@@ -39,18 +38,18 @@ test("the floor follows the window size while the ceiling keeps deep-map zoom", 
     // 800 / (1100 * 0.9) wins over the width constraint and the fit overview.
     near(camera.minZoom, 800 / 990);
     near(camera.zoom, camera.minZoom);
-    near(camera.maxZoom, 1.6);
+    near(camera.maxZoom, MIN_MAX_ZOOM);
     camera.setViewport(2400, 1600);
     near(camera.minZoom, 1600 / 990);
     near(camera.zoom, camera.minZoom);
-    near(camera.maxZoom, 2400 / 1100);
+    near(camera.maxZoom, Math.max(MIN_MAX_ZOOM, 2400 / 1100));
     // Growing or shrinking the window always pulls a stray zoom back into range.
-    camera.zoom = 4;
+    camera.zoom = 8;
     camera.setViewport(1400, 900);
-    near(camera.zoom, 1.6);
-    camera.zoom = 3;
+    near(camera.zoom, MIN_MAX_ZOOM);
+    camera.zoom = 8;
     camera.setViewport(800, 600);
-    near(camera.zoom, 1.6);
+    near(camera.zoom, MIN_MAX_ZOOM);
 });
 
 test("fit prefers the torus floor over a full overview on large windows", () => {
@@ -68,8 +67,8 @@ test("fit prefers the torus floor over a full overview on large windows", () => 
 
 test("a degenerate world size falls back to a finite ceiling", () => {
     const camera = new Camera(0, 0);
-    assert.equal(camera.maxZoom, 1.6);
-    camera.zoomAt(0, 0, 2, 0, 0);
-    assert.equal(camera.zoom, 1.6);
+    assert.equal(camera.maxZoom, MIN_MAX_ZOOM);
+    camera.zoomAt(0, 0, 8, 0, 0);
+    assert.equal(camera.zoom, MIN_MAX_ZOOM);
     assert.ok(Number.isFinite(camera.zoom));
 });

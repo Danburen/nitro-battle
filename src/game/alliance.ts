@@ -2,7 +2,7 @@ import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
 import { isAtWar, nationPower, setWar } from "./diplomacy.ts";
 import { tendencyProfileOf } from "./ai/tendencies.ts";
-import { isProtectedRelation, overlordOf } from "./access.ts";
+import { isProtectedRelation } from "./access.ts";
 import { createDiplomaticRequest, queuePlayerProposal, requestCooldownDays } from "./requests.ts";
 import { deny, minus, plus } from "./decision.ts";
 import type { Alliance } from "./types/diplomacy.ts";
@@ -73,7 +73,7 @@ function strategicKin(state: GameState, a: number, b: number): boolean {
 
 export function canCreateAlliance(state: GameState, nationId: number): boolean {
     if (state.winner !== null || state.day < ALLIANCE_MIN_DAY || !living(state, nationId)) return false;
-    if (allianceOf(state, nationId) || overlordOf(state, nationId) >= 0) return false;
+    if (allianceOf(state, nationId)) return false;
     const profile = tendencyProfileOf(state.nations[nationId].tendency);
     if (profile.id === "isolated") return false;
     return state.nations[nationId].politicalPower >= ALLIANCE_CREATE_COST;
@@ -100,7 +100,6 @@ export function joinAlliance(core: GameCore, alliance: Alliance, nationId: numbe
     const state = core.state;
     if (state.winner !== null || !living(state, nationId) || alliance.members.includes(nationId)) return false;
     if (allianceOf(state, nationId) || alliance.members.length >= ALLIANCE_MAX_MEMBERS) return false;
-    if (overlordOf(state, nationId) >= 0) return false;
     if (alliance.members.some((member) => isAtWar(state, member, nationId))) return false;
     alliance.members.push(nationId);
     // Membership means the camp's current enemies become shared enemies too.
@@ -148,7 +147,7 @@ export function canInviteToAlliance(state: GameState, leader: number, target: nu
     if (!alliance || alliance.leader !== leader || alliance.members.length >= ALLIANCE_MAX_MEMBERS) return false;
     if (alliance.members.includes(target) || allianceOf(state, target)) return false;
     if (isAtWar(state, leader, target)) return false;
-    if (overlordOf(state, target) >= 0 || isProtectedRelation(state, leader, target)) return false;
+    if (isProtectedRelation(state, leader, target)) return false;
     const profile = tendencyProfileOf(state.nations[target].tendency);
     if (profile.id === "isolated" || profile.alliance < 2) return false;
     if (allianceCooldownDays(state, leader, target) > 0) return false;
@@ -238,7 +237,7 @@ export function requestJoinAlliance(core: GameCore, applicant: number, leader: n
     if (state.winner !== null || !living(state, applicant) || !living(state, leader)) return false;
     const alliance = allianceOf(state, leader);
     if (!alliance || alliance.leader !== leader || alliance.members.length >= ALLIANCE_MAX_MEMBERS) return false;
-    if (allianceOf(state, applicant) || overlordOf(state, applicant) >= 0) return false;
+    if (allianceOf(state, applicant)) return false;
     if (allianceCooldownDays(state, applicant, leader) > 0) return false;
     if (!alliance.members.includes(applicant) && !canInviteToAlliance(state, leader, applicant)) return false;
     if (applicant === 0) {

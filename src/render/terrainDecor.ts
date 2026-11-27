@@ -1,6 +1,7 @@
 import { Biome } from "../game/terrain/biome.ts";
 import type { BiomeMap } from "../game/terrain/biome.ts";
 import type { Vec2, VoronoiGraph } from "../game/terrain/voronoi/index.ts";
+import { drawSprite } from "./spriteAtlas.ts";
 
 /** Stable per-site pseudo random in [0, 1); rebuilds stay identical. */
 function hash01(n: number): number {
@@ -15,42 +16,6 @@ function cellRadius(polygon: readonly Vec2[], center: Vec2): number {
         if (distance > radius) radius = distance;
     }
     return radius;
-}
-
-function drawTree(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, snowy: boolean): void {
-    ctx.beginPath();
-    ctx.moveTo(x, y - size);
-    ctx.lineTo(x + size * 0.62, y + size * 0.45);
-    ctx.lineTo(x - size * 0.62, y + size * 0.45);
-    ctx.closePath();
-    ctx.fillStyle = snowy ? "#8fb59a" : "#2f6d3a";
-    ctx.fill();
-    ctx.strokeStyle = snowy ? "rgba(53, 84, 64, 0.55)" : "rgba(16, 38, 22, 0.6)";
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-}
-
-function drawPeak(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, snowy: boolean): void {
-    ctx.beginPath();
-    ctx.moveTo(x - size, y + size * 0.7);
-    ctx.lineTo(x, y - size);
-    ctx.lineTo(x + size, y + size * 0.7);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(92, 96, 110, 0.55)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(40, 43, 53, 0.6)";
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    if (snowy) {
-        ctx.beginPath();
-        ctx.moveTo(x - size * 0.36, y - size * 0.34);
-        ctx.lineTo(x, y - size);
-        ctx.lineTo(x + size * 0.36, y - size * 0.34);
-        ctx.closePath();
-        ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
-        ctx.fill();
-    }
 }
 
 function drawHillLines(ctx: CanvasRenderingContext2D, x: number, y: number, size: number): void {
@@ -72,6 +37,8 @@ export function drawTerrainDecorCell(
     graph: VoronoiGraph,
     map: BiomeMap,
     site: number,
+    tilt = 1,
+    depth = 0,
 ): void {
     const cell = graph.cells[site];
     if (!cell.bounded) return;
@@ -94,13 +61,15 @@ export function drawTerrainDecorCell(
             for (let t = 0; t < trees; t++) {
                 const treeAngle = hash01(site * 23.9 + c * 31.1 + t * 7.7) * Math.PI * 2;
                 const treeDist = hash01(site * 29.3 + c * 3.7 + t * 11.3) * radius * 0.22;
-                const size = 2.6 + hash01(site * 37.1 + c * 13.7 + t * 5.1) * 2.4;
-                drawTree(
+                const size = 2.9 + hash01(site * 37.1 + c * 13.7 + t * 5.1) * 2.7;
+                drawSprite(
                     ctx,
+                    snowy ? "treeSnow" : "tree",
                     cx + Math.cos(treeAngle) * treeDist,
                     cy + Math.sin(treeAngle) * treeDist,
                     size,
-                    snowy,
+                    1 / tilt,
+                    depth,
                 );
             }
         }
@@ -122,13 +91,15 @@ export function drawTerrainDecorCell(
         for (let p = 0; p < peaks; p++) {
             const angle = hash01(site * 8.7 + p * 19.3) * Math.PI * 2;
             const distance = (0.1 + hash01(site * 12.9 + p * 5.7) * 0.45) * radius;
-            const size = 6 + hash01(site * 24.5 + p * 9.9) * 6;
-            drawPeak(
+            const size = 7 + hash01(site * 24.5 + p * 9.9) * 7;
+            drawSprite(
                 ctx,
+                snowy ? "mountainSnow" : "mountain",
                 center.x + Math.cos(angle) * distance,
                 center.y + Math.sin(angle) * distance,
                 size,
-                snowy,
+                1 / tilt,
+                depth,
             );
         }
     }
@@ -139,11 +110,14 @@ export function drawTerrainDecor(
     ctx: CanvasRenderingContext2D,
     graph: VoronoiGraph,
     map: BiomeMap,
+    tilt = 1,
+    depth = 0,
 ): void {
     ctx.save();
     ctx.globalAlpha = 0.8;
+    ctx.imageSmoothingEnabled = false;
     for (const cell of graph.cells) {
-        drawTerrainDecorCell(ctx, graph, map, cell.site);
+        drawTerrainDecorCell(ctx, graph, map, cell.site, tilt, depth);
     }
     ctx.restore();
 }

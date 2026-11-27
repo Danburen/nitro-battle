@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>俯视角 · 800单位 · 树/建筑/山脉</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#0b1a1f; display:flex; justify-content:center; align-items:center; min-height:100vh; overflow:hidden; }
+  canvas { display:block; width:100vw; height:100vh; background:#1a2e35; image-rendering:pixelated; image-rendering:crisp-edges; }
+  .info { position:fixed; bottom:16px; left:16px; color:#a0c0b0; font-size:13px; background:#0b1a1fcc; padding:6px 14px; border-radius:20px; border:1px solid #2a4a3a; pointer-events:none; line-height:1.6; }
+</style>
+</head>
+<body>
+<canvas id="worldCanvas"></canvas>
+<div class="info">🌍 800单位 · 500树 / 200建筑 / 100山脉 · 拖拽平移 · 滚轮缩放</div>
+<script>
+(function(){
+  const canvas = document.getElementById('worldCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const PIXEL_SIZE = 4;
+  const BASE_SIZE = 20;
+  const FOV = 500;
+
+  // 俯视角
+  const PITCH = 0.5;
+  const PITCH_COS = Math.cos(PITCH);
+  const PITCH_SIN = Math.sin(PITCH);
+
+  let camX = 0, camZ = 0, camY = 120;
+  let zoom = 1.0;
+
+  const WORLD_SIZE = 1200;
+  const GRID_SIZE = 100;
+
+  // ===== 投影 (修复版) =====
+  function worldToCamera(x, y, z){
+    const dx = x - camX;
+    const dy = y - camY;
+    const dz = z - camZ;
+    const cy = dy * PITCH_COS - dz * PITCH_SIN;
+    const cz = -dy * PITCH_SIN + dz * PITCH_COS;
+    return { cx: dx, cy, cz };
+  }
+
+  // ===== 切片构建 =====
+  function buildSlices(totalLayers, drawLayer){
+    const slices = [];
+    for (let layer = 0; layer < totalLayers; layer++){
+      const sc = document.createElement('canvas');
+      sc.width = BASE_SIZE; sc.height = BASE_SIZE;
+      const sctx = sc.getContext('2d');
+      sctx.imageSmoothingEnabled = false;
+      drawLayer(sctx, layer, totalLayers);
+      slices.push(sc);
+    }
+    return slices;
+  }
+
+  // ---- 树 (层高压缩, LOD 0:7层, 1:4层, 2:1层) ----
+  function makeTree(lod){
+    const totalLayers = lod === 0 ? 7 : (lod === 1 ? 4 : 1);
+    const hue = 90 + Math.random()*40;
+    const sat = 45 + Math.random()*35;
+    const lightBase = 25 + Math.random()*20;
+    const slices = buildSlices(totalLayers, (c, layer, total) => {
+      const t = total > 1 ? layer / (total-1) : 0.5;
+      const r = Math.floor(7 * (1 - t*0.85) + 1);
+      const cx = BASE_SIZE/2, cy = BASE_SIZE/2;
+      if (total > 1 && layer < 2){
+        c.fillStyle = '#5a3e2b';
+        c.fillRect(cx-1, cy-2, 3, 3);
+      } else {
+        const lightness = lightBase + t*12;
+        c.fillStyle = `hsl(${hue},${sat}%,${lightness}%)`;
+        for (let dy=-r; dy<=r; dy++) for (let dx=-r; dx<=r; dx++){
+          if (dx*dx+dy*dy <= r*r) c.fillRect(cx+dx, cy+dy, 1, 1);
+        }
+      }
+    });
+    return { slices, totalLayers, heightPerLayer: lod === 0 ? 5.0 : (lod === 1 ? 6.0 : 0) };
+  }
+
+  // ---- 山脉 (模型放大: 半径更大, 层高更大) ----
+  function makeMountain(lod){
+    const totalLayers = lod === 0 ? 9 : (lod === 1 ? 5 : 1);
+    const hue = 30 + Math.random()*30;
+    const sat = 10 + Math.random()*25;
+    const lightBase = 20 + Math.random()*15;
+    const peakX = (Math.random()-0.5) * 0.6;
+    const slices = buildSlices(totalLayers, (c, layer, total) => {
+      const t = total > 1 ? layer / (total-1) : 0.5;
+      // 半径更大: 从 10 提高到 14
+      const r = Math.max(2, Math.floor(14 * (1 - t) + 2));
+      const cx = BASE_SIZE/2 + peakX * (1-t) * 10;
+      const cy = BASE_SIZE/2;
+      const lightness = lightBase + t*18;
+      c.fillStyle = `hsl(${hue},${sat}%,${lightness}%)`;
+      for (let dy=-r; dy<=r; dy++) for (let dx=-r; dx<=r; dx++){
+        if (dx*dx+dy*dy <= r*r) c.fillRect(cx+dx, cy+dy, 1, 1);
+      }
+      // 雪顶
+      if (t > 0.65 && total > 1){
+        c.fillStyle = 'rgba(230,240,255,0.85)';
+        for (let dy=-r; dy<=r; dy++) for (let dx=-r; dx<=r; dx++){
+          if (dx*dx+dy*dy <= r*r && Math.random() > 0.35) c.fillRect(cx+dx, cy+dy, 1, 1);
+        }
+      }
+      // 暗部
+      c.fillStyle = `hsl(${hue},${sat}%,${Math.max(8, lightness-14)}%)`;
+      for (let dy=-r; dy<=r; dy++) for (let dx=-r; dx<=r; dx++){
+        if (dx*dx+dy*dy <= r*r && dx > r*0.3 && Math.random() > 0.5) c.fillRect(cx+dx, cy+dy, 1, 1);
+      }
+    });
+    return { slices, totalLayers, heightPerLayer: lod === 0 ? 9.0 : (lod === 1 ? 10.0 : 0) };
+  }
+
+  // ---- 建筑 ----
+  function makeBuilding(lod){
+    const totalLayers = lod === 0 ? 8 : (lod === 1 ? 4 : 1);
+    const w = 4 + Math.floor(Math.random()*4);
+    const d = 4 + Math.floor(Math.random()*4);
+    const hue = 200 + Math.random()*40;
+    const sat = 8 + Math.random()*15;
+    const lightBase = 30 + Math.random()*20;
+    const slices = buildSlices(totalLayers, (c, layer, total) => {
+      const t = total > 1 ? layer / (total-1) : 0.5;
+      const cx = BASE_SIZE/2, cy = BASE_SIZE/2;
+      const lightness = lightBase + t*8;
+      c.fillStyle = `hsl(${hue},${sat}%,${lightness}%)`;
+      c.fillRect(cx - w/2, cy - d/2, w, d);
+      if (total > 1 && layer > 0 && layer % 2 === 0 && t < 0.95){
+        c.fillStyle = `hsl(${hue},${sat}%,${Math.min(90, lightness+25)}%)`;
+        for (let wx = cx - w/2 + 1; wx < cx + w/2 - 0.5; wx += 2){
+          for (let wy = cy - d/2 + 1; wy < cy + d/2 - 0.5; wy += 2){
+            if (Math.random() > 0.4) c.fillRect(wx, wy, 1, 1);
+          }
+        }
+      }
+    });
+    return { slices, totalLayers, heightPerLayer: lod === 0 ? 5.5 : (lod === 1 ? 6.5 : 0) };
+  }
+
+  // ===== 800 单位 =====
+  const objects = [];
+  function placeObjects(){
+    objects.length = 0;
+    function add(type, x, z){
+      const variants = [];
+      for (let lod=0; lod<3; lod++){
+        if (type==='tree') variants.push(makeTree(lod));
+        else if (type==='mountain') variants.push(makeMountain(lod));
+        else variants.push(makeBuilding(lod));
+      }
+      objects.push({ type, x, z, variants });
+    }
+
+    // 500 树: 内圈
+    for (let i=0;i<500;i++){
+      const a = Math.random()*Math.PI*2;
+      const r = Math.random()*WORLD_SIZE*0.45;
+      add('tree', Math.cos(a)*r, Math.sin(a)*r);
+    }
+    // 200 建筑: 中圈三簇
+    for (let i=0;i<200;i++){
+      const cluster = Math.floor(Math.random()*3);
+      const ca = cluster * (Math.PI*2/3) + 0.4;
+      const cx = Math.cos(ca) * WORLD_SIZE*0.45;
+      const cz = Math.sin(ca) * WORLD_SIZE*0.45;
+      const spread = WORLD_SIZE*0.18;
+      add('building', cx + (Math.random()-0.5)*spread, cz + (Math.random()-0.5)*spread);
+    }
+    // 100 山脉: 外圈
+    for (let i=0;i<100;i++){
+      const a = Math.random()*Math.PI*2;
+      const r = WORLD_SIZE*0.55 + Math.random()*WORLD_SIZE*0.4;
+      add('mountain', Math.cos(a)*r, Math.sin(a)*r);
+    }
+  }
+  placeObjects();
+
+  // ===== 网格分桶 =====
+  const grid = new Map();
+  function buildGrid(){
+    grid.clear();
+    for (const o of objects){
+      const key = Math.floor(o.x/GRID_SIZE) + ',' + Math.floor(o.z/GRID_SIZE);
+      let arr = grid.get(key);
+      if (!arr){ arr = []; grid.set(key, arr); }
+      arr.push(o);
+    }
+  }
+  buildGrid();
+
+  function resize(){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    ctx.imageSmoothingEnabled = false;
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ===== 交互 =====
+  let dragging = false, lastX = 0, lastY = 0;
+  canvas.addEventListener('mousedown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+  window.addEventListener('mouseup', () => dragging = false);
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    camX -= (e.clientX - lastX) / zoom * 0.5;
+    camZ -= (e.clientY - lastY) / zoom * 0.5;
+    lastX = e.clientX; lastY = e.clientY;
+  });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoom *= (e.deltaY > 0 ? 0.92 : 1.08);
+    zoom = Math.max(0.2, Math.min(3.0, zoom));
+  }, { passive:false });
+
+  // ===== 主循环 =====
+  const renderList = [];
+
+  function draw(){
+    ctx.fillStyle = '#1a2e35';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const halfW = canvas.width / 2;
+    const halfH = canvas.height / 2;
+
+    // 可见网格范围
+    const viewRadius = Math.max(canvas.width, canvas.height) / zoom;
+    const gxMin = Math.floor((camX - viewRadius) / GRID_SIZE);
+    const gxMax = Math.floor((camX + viewRadius) / GRID_SIZE);
+    const gzMin = Math.floor((camZ - viewRadius) / GRID_SIZE);
+    const gzMax = Math.floor((camZ + viewRadius) / GRID_SIZE);
+
+    renderList.length = 0;
+
+    for (let gx = gxMin; gx <= gxMax; gx++){
+      for (let gz = gzMin; gz <= gzMax; gz++){
+        const bucket = grid.get(gx + ',' + gz);
+        if (!bucket) continue;
+        for (const o of bucket){
+          const cam = worldToCamera(o.x, 0, o.z);
+          if (cam.cz <= 1) continue;
+          const scale = FOV / cam.cz * zoom;
+          if (scale <= 0.01) continue;
+          const sx = halfW + cam.cx * scale;
+          const sy = halfH - cam.cy * scale;
+
+          // 预计算切片屏幕尺寸用于裁剪
+          const sliceScreenSize = BASE_SIZE * PIXEL_SIZE * scale * 0.5;
+          if (sliceScreenSize < 0.5) continue;
+
+          // 精确裁剪
+          const margin = sliceScreenSize * 3;
+          if (sx + margin < 0 || sx - margin > canvas.width) continue;
+          if (sy + margin < 0 || sy - margin > canvas.height) continue;
+
+          // LOD
+          let lod = 0;
+          if (sliceScreenSize < 6) lod = 2;
+          else if (sliceScreenSize < 14) lod = 1;
+
+          renderList.push({ o, scale, sx, sy, lod, cz: cam.cz });
+        }
+      }
+    }
+
+    renderList.sort((a,b) => b.cz - a.cz);
+
+    for (const item of renderList){
+      const o = item.o;
+      const variant = o.variants[item.lod];
+      const layerH = variant.heightPerLayer * item.scale;
+      const sliceScreenSize = BASE_SIZE * PIXEL_SIZE * item.scale * 0.5;
+      if (sliceScreenSize < 0.5) continue;
+
+      if (item.lod === 2){
+        ctx.drawImage(variant.slices[0], 0, 0, BASE_SIZE, BASE_SIZE,
+          item.sx - sliceScreenSize/2, item.sy - sliceScreenSize/2,
+          sliceScreenSize, sliceScreenSize);
+      } else {
+        for (let layer = 0; layer < variant.totalLayers; layer++){
+          const y = item.sy - layer * layerH;
+          ctx.drawImage(variant.slices[layer], 0, 0, BASE_SIZE, BASE_SIZE,
+            item.sx - sliceScreenSize/2, y - sliceScreenSize/2,
+            sliceScreenSize, sliceScreenSize);
+        }
+      }
+    }
+
+    requestAnimationFrame(draw);
+  }
+  draw();
+})();
+</script>
+</body>
+</html>

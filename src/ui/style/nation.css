@@ -1,0 +1,133 @@
+/* ---- nations ---- */
+
+.objective {
+    font-size: calc(11px * var(--site-type, 1));
+    font-family: var(--mono);
+    color: var(--site-muted);
+}
+
+.objective-text {
+    margin: 0 0 calc(8px * var(--site-space, 1));
+    font-size: calc(11px * var(--site-type, 1));
+    color: var(--site-muted);
+}
+
+.nation-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--pc, var(--site-muted));
+}
+
+.nation-name {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Overview / leaderboard switch inside the shared nation panel. */
+.nation-tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: calc(6px * var(--site-space, 1));
+    border-bottom: 1px solid var(--border-muted);
+}
+
+.nation-tabs button,
+.ranking-metrics button {
+    flex: 1;
+    padding: 3px 6px;
+    border: 1px solid transparent;
+    border-radius: 4px 4px 0 0;
+    background: transparent;
+    color: var(--site-muted);
+    font: inherit;
+    font-size: calc(11px * var(--site-type, 1));
+    cursor: pointer;
+}
+
+.nation-tabs button.active {
+    border-color: var(--border-muted);
+    border-bottom-color: transparent;
+    background: var(--site-surface);
+    color: var(--site-fg);
+}
+
+.ranking-head {
+    margin-bottom: calc(5px * var(--site-space, 1));
+    font-size: calc(10px * var(--site-type, 1));
+    letter-spacing: 0.04em;
+    color: var(--site-muted);
+    text-transform: uppercase;
+}
+
+.ranking-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-bottom: calc(6px * var(--site-space, 1));
+}
+
+.ranking-metrics button {
+    flex: none;
+    border-color: var(--site-border);
+    border-radius: 999px;
+    background: var(--site-bg);
+}
+
+.ranking-metrics button.active {
+    border-color: var(--site-accent);
+    color: var(--site-fg);
+    background: color-mix(in srgb, var(--site-accent) 18%, var(--site-bg));
+}
+
+.ranking-list {
+    display: flex;
+    flex-direction: column;
+    gap: calc(4px * var(--site-space, 1));
+}
+
+.ranking-row {
+    display: grid;
+    grid-template-columns: 14px 20px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 5px;
+    padding: 3px 5px;
+    border: 1px solid var(--border-muted);
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--site-bg) 72%, transparent);
+    font-size: calc(11px * var(--site-type, 1));
+}
+
+.ranking-pos {
+    font-family: var(--mono);
+    color: var(--site-muted);
+}
+
+.ranking-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.ranking-value {
+    font-family: var(--mono);
+    color: var(--site-fg);
+}
+
+.ranking-bar {
+    grid-column: 1 / -1;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--site-bg);
+    border: 1px solid var(--border-muted);
+    overflow: hidden;
+}
+
+.ranking-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--rc, var(--site-accent));
+}
+

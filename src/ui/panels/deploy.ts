@@ -4,8 +4,10 @@ import type { ProvinceStance } from "../../game/types/entities.ts";
 import type { UnitKind } from "../../game/types/unit.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import { canTrain } from "../../game/economy.ts";
+import { armyAt, regimentHp } from "../../game/rules.ts";
 import { armyUnitCap, nationUnitCount, provinceComposition } from "../../game/provinceArmy.ts";
-import { UNIT_KINDS, UNIT_PROFILES } from "../../game/types/unit.ts";
+import { ORG_MAX } from "../../game/types/organization.ts";
+import { MAX_HP, REGIMENT_CAP, UNIT_KINDS, UNIT_PROFILES } from "../../game/types/unit.ts";
 import { t } from "../../i18n/index.ts";
 import { escapeGameText, game, html, rawHtml } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
@@ -21,10 +23,9 @@ function deployTexts() {
         helpTitle: ["helpTitle"],
         help: ["help"],
         ended: ["ended"],
-        targetLabel: ["targetLabel"],
-        targetHint: ["targetHint"],
         noTarget: ["noTarget"],
         stance: ["stance"],
+        stanceColon: ["stanceColon"],
         stanceAuto: ["stance.auto"],
         stanceAutoTip: ["stance.autoTip"],
         stanceDefend: ["stance.defend"],
@@ -32,7 +33,12 @@ function deployTexts() {
         stanceAttack: ["stance.attack"],
         stanceAttackTip: ["stance.attackTip"],
         composition: ["composition"],
-        emptyComposition: ["emptyComposition"],
+        armyGroup: ["armyGroup"],
+        armyFallback: ["armyFallback"],
+        closeSelection: ["closeSelection"],
+        orgLabel: ["orgLabel"],
+        hpLabel: ["hpLabel"],
+        fieldCap: ["fieldCap"],
         removeOne: ["removeOne"],
         removeOneTip: ["removeOneTip"],
         clear: ["clear"],
@@ -71,15 +77,7 @@ function unitButton(state: GameState, kind: UnitKind, color: string, atCap: bool
     </button>`;
 }
 
-function stanceButton(state: GameState, site: number, stance: ProvinceStance, texts: DeployTexts): string {
-    const province = state.provinces[site];
-    const active = (province.stance ?? "auto") === stance ? " active" : "";
-    const label = stance === "auto" ? texts.stanceAuto : stance === "defend" ? texts.stanceDefend : texts.stanceAttack;
-    const tip = stance === "auto" ? texts.stanceAutoTip : stance === "defend" ? texts.stanceDefendTip : texts.stanceAttackTip;
-    return html`<button type="button" class="stance-btn${active}" data-action="province-stance" data-stance="${stance}" ${rawHtml(tooltipAttrs(label, tip))}>${label}</button>`;
-}
-
-/** Province army workbench: composition, posture and draggable unit palette. */
+/** Province army workbench: draggable unit palette only; province command lives in the top-right panel. */
 export function deployView(state: GameState): PanelView {
     const text: DeployTexts = deployTexts();
     const head = panelHead({
@@ -93,34 +91,6 @@ export function deployView(state: GameState): PanelView {
 
     const player = state.nations[0];
     const color = nationDisplayColor(state, 0);
-    const site = state.selected;
-    const ownSelected = site !== null && state.provinces[site].owner === 0;
-    const province = ownSelected && site !== null ? state.provinces[site] : null;
-    const composition = province ? provinceComposition(state, province.site) : [];
-    const compositionRows = composition.length
-        ? composition.map((entry) => {
-            const profile = UNIT_PROFILES[entry.kind];
-            return html`<div class="province-comp-row"><span class="unit-glyph small" style="--pc:${color}">${profile.glyph}</span>
-                <span>${text.compositionCount(profile.name, entry.count)}</span>
-                <button type="button" class="btn btn-sm comp-remove" data-action="disband-regiment" data-kind="${entry.kind}" ${rawHtml(tooltipAttrs(text.removeOne, text.removeOneTip))}>−</button></div>`;
-        }).join("")
-        : html`<p class="deploy-empty">${text.emptyComposition}</p>`;
-
-    const target = province
-        ? html`<div class="deploy-target">${text.targetLabel}<b>${province.name}</b>
-            <span class="province-garrison">${text.garrison} ${province.garrison}/${province.garrisonMax}</span></div>
-            <div class="stance-row" role="group" aria-label="${text.stance}">
-                <span class="stance-label">${text.stance}</span>
-                ${rawHtml(STANCES.map((stance) => stanceButton(state, province.site, stance, text)).join(""))}
-            </div>
-            <div class="province-comp">
-                <div class="province-comp-head"><span>${text.composition}</span>
-                    <button type="button" class="btn btn-sm deploy-clear" data-action="clear-province-troops" ${rawHtml(tooltipAttrs(text.clear, text.clearTip))} ${rawHtml(composition.length ? "" : " disabled")}>${text.clear}</button>
-                </div>
-                ${rawHtml(compositionRows)}
-            </div>`
-        : html`<div class="deploy-target deploy-target--empty"><b>${text.noTarget}</b><span>${text.targetHint}</span></div>`;
-
     const atCap = nationUnitCount(state, 0) >= armyUnitCap(state, 0);
     const trainRows = UNIT_KINDS.map((kind) => unitButton(state, kind, color, atCap, text)).join("");
     const funds = rawHtml(gameHtml(game`[[funds:${Math.floor(player.funds)}]]`));
@@ -128,7 +98,6 @@ export function deployView(state: GameState): PanelView {
     return {
         head,
         body: html`<div class="deploy-section">
-            ${rawHtml(target)}
             <div class="deploy-pane province-palette">
                 <div class="deploy-pane-head"><span>${text.unitTypes}</span><span>${funds}</span></div>
                 <div class="deploy-pane-body">${rawHtml(trainRows)}</div>
@@ -136,6 +105,87 @@ export function deployView(state: GameState): PanelView {
             <p class="micro-hint">${text.hint}</p>
         </div>`,
     };
+}
+
+/** Compact selection-bound editor shown at the top right, outside the dock. */
+function armyEditView(state: GameState): PanelView {
+    const text = deployTexts();
+    const site = state.selected;
+    const province = site !== null ? state.provinces[site] ?? null : null;
+    const army = province && site !== null ? armyAt(state, site) : null;
+    const owner = army?.nation ?? province?.owner ?? 0;
+    const color = nationDisplayColor(state, owner);
+    const editable = !!province && state.winner === null
+        && province.owner === 0 && (!army || army.nation === 0);
+    const hasArmy = !!army && army.regiments.length > 0;
+    const composition = hasArmy && site !== null ? provinceComposition(state, site) : [];
+    const stance = province?.stance ?? "auto";
+    const nextStance = STANCES[(STANCES.indexOf(stance) + 1) % STANCES.length] ?? "auto";
+    const stanceLabel = stance === "auto" ? text.stanceAuto : stance === "defend" ? text.stanceDefend : text.stanceAttack;
+    const stanceTip = stance === "auto" ? text.stanceAutoTip : stance === "defend" ? text.stanceDefendTip : text.stanceAttackTip;
+    const rows = composition.map((entry) => {
+        const profile = UNIT_PROFILES[entry.kind];
+        const remove = editable
+            ? html`<button type="button" class="arm-edit-remove" data-action="disband-regiment" data-kind="${entry.kind}" ${rawHtml(tooltipAttrs(text.removeOne, text.removeOneTip))}>-</button>`
+            : "";
+        return html`<div class="arm-edit-row">
+            <span class="unit-glyph small" style="--pc:${color}" ${rawHtml(tooltipAttrs(profile.name, text.compositionCount(profile.name, entry.count)))}>${profile.glyph}</span>
+            <span class="arm-edit-count">×${entry.count}</span>
+            ${rawHtml(remove)}
+        </div>`;
+    }).join("");
+    const stanceControl = editable
+        ? html`<span class="arm-edit-stance-group"><span class="arm-edit-stance-label">${text.stanceColon}</span><button type="button" class="arm-edit-stance" data-action="province-stance" data-stance="${nextStance}" data-focus-key="army-stance" ${rawHtml(tooltipAttrs(text.stance, stanceTip))}>( ${stanceLabel} )</button></span>`
+        : "";
+    const head = panelHead({
+        title: text.armyGroup,
+        extras: html`<span class="arm-edit-province" style="--nc:${color}">${province?.name ?? text.noTarget}</span>
+            <button type="button" class="arm-edit-close" data-action="selection-clear" ${rawHtml(tooltipAttrs(text.closeSelection, ""))}>×</button>`,
+    });
+    const hp = hasArmy && army ? regimentHp(army) : 0;
+    const hpMax = hasArmy && army ? army.regiments.length * MAX_HP : 0;
+    const org = hasArmy && army ? Math.round(army.org) : 0;
+    const garrison = province?.garrison ?? 0;
+    const garrisonMax = province?.garrisonMax ?? 0;
+    const garrisonPercent = garrisonMax > 0 ? Math.max(0, Math.min(100, Math.round((garrison / garrisonMax) * 100))) : 0;
+    const detail = hasArmy
+        ? html`<div class="arm-edit-grid">${rawHtml(rows)}</div>
+            <dl class="arm-edit-stats">
+                <div><dt>${text.orgLabel}</dt><dd>${org}/${ORG_MAX}</dd></div>
+                <div><dt>${text.hpLabel}</dt><dd>${hp}/${hpMax}</dd></div>
+                <div><dt>${text.fieldCap}</dt><dd>${army!.regiments.length}/${REGIMENT_CAP}</dd></div>
+            </dl>`
+        : html`<div class="arm-edit-garrison">
+            <div class="arm-edit-garrison-row"><span>${text.garrison}</span><span>${garrison}/${garrisonMax}</span></div>
+            <div class="arm-edit-hp-track" role="img" aria-label="${garrisonPercent}%"><i style="width:${garrisonPercent}%"></i></div>
+            <dl class="arm-edit-stats">
+                <div><dt>${text.fieldCap}</dt><dd>0/${REGIMENT_CAP}</dd></div>
+            </dl>
+        </div>`;
+    return {
+        head,
+        body: html`<div class="arm-edit-army">
+            <div class="arm-edit-army-head">
+                <strong class="arm-edit-name">${hasArmy && army ? army.name : text.armyFallback}</strong>
+                ${rawHtml(stanceControl)}
+            </div>
+            ${rawHtml(detail)}
+        </div>`,
+    };
+}
+
+/** Province army editor (independent compact panel near the top right). */
+export class ArmyEditPanel {
+    private readonly engine: GameEngine;
+    private readonly shell = new PanelShell(document.querySelector<HTMLElement>("#army-edit-panel") as HTMLElement);
+
+    constructor(engine: GameEngine) {
+        this.engine = engine;
+    }
+
+    render(): void {
+        this.shell.render(armyEditView(this.engine.state));
+    }
 }
 
 /** Province army workbench (dock tab 1). */

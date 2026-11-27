@@ -6,13 +6,12 @@
 @import "../ui/style/common.css";
 @import "./map.css";
 @import "../ui/style/panel.css";
-@import "../ui/panels/deploy.css";
-@import "../ui/panels/nation.css";
-@import "../ui/panels/diplomacy.css";
-@import "../ui/panels/claims.css";
-@import "../ui/style/vassal.css";
+@import "../ui/style/deploy.css";
+@import "../ui/style/nation.css";
+@import "../ui/style/diplomacy.css";
+@import "../ui/style/claims.css";
 @import "../ui/style/declareWar.css";
-@import "../ui/panels/expansion.css";
+@import "../ui/style/expansion.css";
 @import "../ui/style/trade.css";
 @import "../ui/style/army.css";
 @import "../ui/style/log.css";
@@ -36,5 +35,5 @@
 @import "./responsive-feed.css";
 @import "../ui/style/confirm.css";
 @import "../ui/style/mapLegend.css";
-@import "../ui/panels/claimsManage.css";
+@import "../ui/style/claimsManage.css";
 @import "../debug/terminal.css";

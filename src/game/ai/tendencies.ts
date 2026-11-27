@@ -1,15 +1,13 @@
 import { t } from "../../i18n/index.ts";
 import { LCGRandom } from "../../utils/LCGRandom.ts";
-import type { VassalType } from "../types/diplomacy.ts";
-import type { AITendencyId, AITendencyProfile, AITuning, VassalTuning } from "./types.ts";
+import type { AITendencyId, AITendencyProfile, AITuning } from "./types.ts";
 
 /**
  * Fixed AI temperaments.
  *
  * Behaviour stays rule-driven and seeded-random: a tendency only moves the
  * thresholds and dice weights, never the rules themselves. The five axes are
- * 1–5, so 3 is neutral and 1/5 are the extremes. Vassals use these same axes —
- * no separate temperament is stored on a nation.
+ * 1–5, so 3 is neutral and 1/5 are the extremes.
  */
 export const AI_TENDENCIES: Readonly<Record<AITendencyId, AITendencyProfile>> = {
     pacifist: {
@@ -158,45 +156,6 @@ export function tendencyTuning(profile: AITendencyProfile): AITuning {
         offerMinDays: clamp(5 + tolerance, 2, 10),
         offerPowerRatio: clamp(0.65 - tolerance * 0.05 - defense * 0.02, 0.4, 0.95),
         fortAppetite: clamp((profile.defense - 1) / 4, 0, 1),
-        ...vassalTuning(profile, null),
-    };
-}
-
-/**
- * Vassal-only thresholds, derived purely from the nation's five tendency axes
- * and its contract type. Independence never falls passively: tribute paid to
- * the overlord pushes it up and the overlord's protection gifts push it down.
- * Offensive/expansionist nations answer offensive calls more readily, while
- * defensive ones hang back; bully/opportunist/expansionist nations flip more
- * easily, especially under an oppressive contract.
- */
-export function vassalTuning(profile: AITendencyProfile, vassalType?: VassalType | null): VassalTuning {
-    const offense = profile.aggression - 3 + profile.expansion - 3;
-    const fortify = profile.defense - 3;
-    const sociable = profile.alliance - 3;
-    const endurance = profile.warTolerance - 3;
-    // Independence caps are 100 / 300 / 500, so the drift is scaled by the cap
-    // to keep all three contracts comparably unstable.
-    const capScale = vassalType === "oppressive" ? 5 : vassalType === "cooperative" ? 3 : 1;
-    const flipBonus = vassalType === "oppressive" ? 0.25 : vassalType === "autonomous" ? -0.12 : -0.05;
-    return {
-        independenceDrift: clamp(
-            (0.12 + 0.04 * Math.max(0, offense) + (vassalType === "oppressive" ? 0.06 : 0)) * capScale,
-            0.05, 2,
-        ),
-        tributeCompliance: clamp(
-            1 - 0.05 * Math.max(0, offense) + 0.04 * Math.max(0, fortify) + 0.03 * sociable, 0.8, 1.2,
-        ),
-        callToArmsAccept: clamp(
-            0.55 + 0.1 * offense + 0.06 * endurance - 0.12 * Math.max(0, fortify) + 0.03 * sociable, 0.05, 1,
-        ),
-        flipWill: clamp(
-            0.18 + 0.1 * offense - 0.1 * Math.max(0, fortify) - 0.06 * sociable + flipBonus, 0, 1,
-        ),
-        upgradeWill: clamp(
-            0.55 + 0.08 * sociable - 0.05 * Math.max(0, profile.aggression - 3)
-            - 0.04 * Math.max(0, profile.expansion - 3) + (vassalType === "oppressive" ? 0.15 : 0), 0, 1,
-        ),
     };
 }
 

@@ -50,7 +50,6 @@ function fixture(owners = [0, 1, 1, NEUTRAL]): GameEngine {
         claims: [], diplomaticActions: [], wars: [], nextDiplomaticActionId: 1,
         alliances: [], diplomaticRequests: [],
         allianceCooldown: nations.map(() => nations.map(() => -1)),
-        vassalCooldown: nations.map(() => nations.map(() => -1)),
         requestCooldown: createRequestCooldown(nations.length),
         nextAllianceId: 1, nextRequestId: 1,
         tradeAgreements: [], nextTradeId: 1,

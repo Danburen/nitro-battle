@@ -3,7 +3,7 @@ import { NEUTRAL } from "../game/types/world.ts";
 import type { GameState } from "../game/types/state.ts";
 import { ALLIANCE_HELP_BODY, allianceOf } from "../game/alliance.ts";
 import { stabilityOf } from "../game/stability.ts";
-import { t } from "../i18n/index.ts";
+import { t } from "../i18n";
 import { escapeHtml } from "./text.ts";
 import { helpButton } from "./panel.ts";
 import { tendencyBadge } from "./tendency.ts";
@@ -111,7 +111,7 @@ export function nationFigures(stats: NationStats): NationFigures {
     };
 }
 
-/** Shared stat rows (everything before vassal/alliance/vendor extras). */
+/** Shared stat rows (everything before alliance/vendor extras). */
 export function nationInfoRows(state: GameState, stats: NationStats): string {
     const nation = state.nations[stats.nationId];
     const capital = nation ? state.provinces[nation.capital]?.name ?? t("misc.common.unknown") : t("misc.common.unknown");
@@ -124,7 +124,7 @@ export function nationInfoRows(state: GameState, stats: NationStats): string {
         <div class="kv-row"><dt>${t("misc.nationInfo.industryLevel")}</dt><dd>
             <span class="industry-line">
                 <span class="industry-meter"><i style="width:${industryWidth}%"></i></span>
-                <b class="game-text--industry">${stats.factories}</b>${t("misc.nationInfo.factoriesUnit")}<span class="kv-note">${t("misc.nationInfo.relative", { percent: Math.round(figures.industryRatio * 100) })}</span>
+                <b class="game-text--industry">${stats.factories}</b>${t("misc.nationInfo.factoriesUnit")}
             </span>
         </dd></div>
         <div class="kv-row"><dt>${t("misc.nationInfo.farms")}</dt><dd><span class="game-text game-text--funds">${t("misc.nationInfo.countSites", { count: stats.farms })}</span></dd></div>
@@ -136,8 +136,8 @@ export function nationInfoRows(state: GameState, stats: NationStats): string {
 
 /**
  * The one nation-overview body used by the nation detail panel, the diplomacy
- * card and the topbar hover. All three render this exact markup, so colours,
- * vassal icons and every figure stay in sync by construction.
+ * card and the topbar hover. All three render this exact markup, so colours
+ * and every figure stay in sync by construction.
  */
 export function nationOverviewBody(state: GameState, stats: NationStats, extraClass = ""): string {
     const nationId = stats.nationId;

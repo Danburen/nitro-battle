@@ -3,7 +3,7 @@
  * overlays or markers — this module graph never pulls in the DOM-bound
  * `MapRenderer` (import that directly from `./renderer.ts`).
  */
-export { Camera } from "./camera.ts";
+export { Camera, MIN_MAX_ZOOM } from "./camera.ts";
 export {
     buildConstructionOverlay,
     CONSTRUCTION_BLOCKED_COLOR,

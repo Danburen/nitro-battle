@@ -140,16 +140,25 @@
 }
 
 .army-presence {
-    margin-top: calc(8px * var(--site-space, 1));
-    padding: 5px 8px;
-    border: 1px dashed var(--border-muted);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 8px;
+    margin-top: calc(6px * var(--site-space, 1));
+    padding: 3px 6px;
+    border: 1px solid var(--border-muted);
     border-radius: var(--site-radius);
-    font-size: calc(11px * var(--site-type, 1));
+    font-size: calc(10px * var(--site-type, 1));
     color: var(--site-muted);
 }
 
 .army-presence span {
-    color: var(--pc, var(--site-fg));
+    color: inherit;
+    font-weight: 400;
+}
+
+.army-presence .army-presence-label {
+    color: var(--site-accent);
     font-weight: 600;
 }
 

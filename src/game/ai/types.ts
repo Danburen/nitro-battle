@@ -32,8 +32,7 @@ export type AITendencyId =
 
 /**
  * Five 1–5 axes. They never change the rules; they only shift decision
- * thresholds and the dice the controller rolls. Vassals read the very same
- * axes as everyone else — there is no separate subservience dimension.
+ * thresholds and the dice the controller rolls.
  */
 export interface AITendencyProfile {
     readonly id: AITendencyId;
@@ -53,27 +52,10 @@ export interface AITendencyProfile {
 }
 
 /**
- * Vassal-only thresholds derived from the nation's tendency axes and its
- * contract type. Non-vassals never read these fields.
- */
-export interface VassalTuning {
-    /** Non-negative passive independence growth per day, scaled by the contract cap. */
-    readonly independenceDrift: number;
-    /** Share of the nominal resource tribute actually paid (0.8–1.2). */
-    readonly tributeCompliance: number;
-    /** Base willingness (0–1) to answer an overlord's call to arms. */
-    readonly callToArmsAccept: number;
-    /** 0–1 readiness to flip to a stronger attacker when the overlord looks weak. */
-    readonly flipWill: number;
-    /** 0–1 willingness to seek a gentler contract; also gates upgrade acceptance. */
-    readonly upgradeWill: number;
-}
-
-/**
  * Numeric knobs derived from the axes. Keeping the conversion in one place
  * makes the behaviour auditable and comparable in tests.
  */
-export interface AITuning extends VassalTuning {
+export interface AITuning {
     /** Minimum attack/defense power ratio before a corps assaults. */
     readonly attackRatio: number;
     /** Corps below this organisation refits instead of attacking. */

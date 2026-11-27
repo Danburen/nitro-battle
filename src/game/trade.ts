@@ -1,6 +1,6 @@
 import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
-import { inSameAlliance, isVassalOf } from "./access.ts";
+import { inSameAlliance } from "./access.ts";
 import { isAtWar } from "./diplomacy.ts";
 import { clampResources, resourceChain, resourceRates } from "./economy.ts";
 import { deny, minus, plus } from "./decision.ts";
@@ -265,9 +265,6 @@ function abilityFactors(
 }
 
 function relationFactor(state: GameState, decider: number, proposer: number) {
-    if (isVassalOf(state, decider, proposer) || isVassalOf(state, proposer, decider)) {
-        return plus(t("game.trade.relation.vassal"));
-    }
     if (inSameAlliance(state, decider, proposer)) return plus(t("game.trade.relation.ally"));
     return null;
 }
@@ -555,8 +552,8 @@ export function runAITrade(core: GameCore, nationId: number): void {
         .filter((other) => other.alive && other.id !== nationId && !isAtWar(state, nationId, other.id)
             && (other.id !== 0 || state.winner === null))
         .sort((a, b) => {
-            const aa = isVassalOf(state, a.id, nationId) || inSameAlliance(state, a.id, nationId) ? 1 : 0;
-            const ba = isVassalOf(state, b.id, nationId) || inSameAlliance(state, b.id, nationId) ? 1 : 0;
+            const aa = inSameAlliance(state, a.id, nationId) ? 1 : 0;
+            const ba = inSameAlliance(state, b.id, nationId) ? 1 : 0;
             return ba - aa || partnerAvailable(state, b.id, need) - partnerAvailable(state, a.id, need) || a.id - b.id;
         });
     const partner = partners.find((other) => partnerAvailable(state, other.id, need) >= 15);

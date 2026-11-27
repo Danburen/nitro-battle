@@ -10,6 +10,10 @@ import type { ConstructionOverlay } from "./constructionOverlay.ts";
 import { provinceResourceOutput } from "../game/economy.ts";
 import { RESOURCE_MAP_COLORS, resourceTint } from "./resources.ts";
 import { drawIcon } from "./icons.ts";
+import { drawSprite } from "./spriteAtlas.ts";
+import type { SpriteKind } from "./spriteAtlas.ts";
+import { regionTypeOf } from "../game/regionType.ts";
+import type { RegionType } from "../game/regionType.ts";
 import type { MapMode } from "./types.ts";
 
 export const RESOURCE_MARKER_MIN_ZOOM = 0.95;
@@ -21,6 +25,9 @@ const COUNTER_ICON_SIZE = 11;
 const COUNTER_ROW_HEIGHT = 14;
 const COUNTER_NAME_HEIGHT = 13;
 
+/** Rural forms would clutter the overview; reveal them once provinces are legible. */
+export const SETTLEMENT_MARKER_MIN_ZOOM = 1.6;
+
 /** Read-only rendering inputs shared by the map's label/marker helpers. */
 export interface MarkerOptions {
     readonly mapMode: MapMode;
@@ -28,6 +35,10 @@ export interface MarkerOptions {
     readonly constructionKind: BuildingKind | null;
     readonly constructionOverlay: ConstructionOverlay | null;
     readonly zoom: number;
+    /** Vertical foreshortening of the map plane; 1 is straight top-down. */
+    readonly tilt: number;
+    /** 0..1 depth amount for the sprite's shadow and slice layers. */
+    readonly depth: number;
     readonly resourceMode: boolean;
 }
 
@@ -45,8 +56,10 @@ export function drawProvinceMarkers(
     const center = cell.bounded ? cell.centroid : graph.sites[site];
     const { width, height } = graph.domain;
 
-    if (province.isCity && options.mapMode === "province") {
-        drawCityMarker(ctx, center, province.isCapital, width, height);
+    const regionType = regionTypeOf(province);
+    const urban = regionType === "remoteCity" || regionType === "developedCity" || regionType === "metropolis";
+    if (regionType && options.mapMode === "province" && (urban || options.zoom >= SETTLEMENT_MARKER_MIN_ZOOM)) {
+        drawCityMarker(ctx, center, width, height, options.tilt, options.depth, regionType, province.isCapital);
     }
     // Forts are shown in the construction/intel panels only; keep the map label lean.
     const glyphs = province.buildings.filter((kind) => kind !== "fort").map((kind) => BUILDING_PROFILES[kind].glyph);
@@ -346,47 +359,25 @@ export function drawProvinceCapacityMarkers(
 export function drawCityMarker(
     ctx: CanvasRenderingContext2D,
     center: Vec2,
-    capital: boolean,
     width: number,
     height: number,
+    tilt = 1,
+    depth = 0,
+    regionType: RegionType = "remoteCity",
+    capital = false,
 ): void {
+    const size = regionType === "metropolis" ? 11.5
+        : regionType === "developedCity" || regionType === "remoteCity" ? 9.8
+            : 7.2;
+    const kind: SpriteKind = capital && regionType === "metropolis" ? "capitalMetropolis" : regionType;
     for (let ox = -1; ox <= 1; ox++) {
         for (let oy = -1; oy <= 1; oy++) {
             const x = center.x + ox * width;
             const y = center.y + oy * height;
-            if (x < -20 || x > width + 20 || y < -20 || y > height + 20) continue;
+            if (x < -28 || x > width + 28 || y < -38 || y > height + 32) continue;
             ctx.save();
-            ctx.translate(x, y);
-            if (capital) {
-                ctx.beginPath();
-                for (let i = 0; i < 10; i++) {
-                    const r = i % 2 === 0 ? 9 : 4;
-                    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
-                    const px = Math.cos(angle) * r;
-                    const py = Math.sin(angle) * r;
-                    if (i === 0) ctx.moveTo(px, py);
-                    else ctx.lineTo(px, py);
-                }
-                ctx.closePath();
-                ctx.fillStyle = "#f0f6fc";
-                ctx.strokeStyle = "rgba(13,17,23,0.9)";
-                ctx.lineWidth = 2;
-                ctx.fill();
-                ctx.stroke();
-            } else {
-                ctx.fillStyle = "rgba(13,17,23,0.85)";
-                ctx.strokeStyle = "rgba(240,246,252,0.85)";
-                ctx.lineWidth = 1.4;
-                ctx.beginPath();
-                ctx.moveTo(-6, 6);
-                ctx.lineTo(-6, -1);
-                ctx.lineTo(0, -7);
-                ctx.lineTo(6, -1);
-                ctx.lineTo(6, 6);
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke();
-            }
+            ctx.imageSmoothingEnabled = false;
+            drawSprite(ctx, kind, x, y + 2, size, 1 / tilt, depth);
             ctx.restore();
         }
     }

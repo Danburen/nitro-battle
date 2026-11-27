@@ -30,6 +30,14 @@
     color: var(--site-fg);
 }
 
+/* Storage at capacity (FULL_STACK): gold beats resource/token colours and the delta tone. */
+.res-pill.full-stack,
+.res-pill.full-stack .game-text,
+.res-pill.full-stack i,
+.res-pill i.full-stack {
+    color: var(--full-stack);
+}
+
 .org-v {
     position: relative;
     width: 5px;
@@ -181,6 +189,11 @@
 .intel-state-heading span + span { font-size: calc(10px * var(--site-type, 1)); color: var(--site-muted); }
 .intel-help { padding: 2px 5px; border: 1px solid var(--site-border); border-radius: var(--site-radius); background: var(--site-bg); color: var(--site-muted); font: inherit; font-size: calc(10px * var(--site-type, 1)); cursor: help; }
 .intel-info { display: inline-flex; justify-content: center; align-items: center; width: 17px; height: 17px; padding: 0; border-radius: 50%; font-family: var(--mono); }
+#intel-panel .tag-row { align-items: center; }
+#intel-panel .tag-row > .tag { flex: 0 0 auto; }
+.intel-terrain-view { position: relative; flex: 0 0 auto; width: 96px; height: 64px; border: 1px solid var(--site-border); border-radius: var(--site-radius); background: var(--site-bg); }
+.intel-terrain-canvas { display: block; width: 96px; height: 64px; border-radius: inherit; image-rendering: pixelated; }
+.intel-terrain-info { position: absolute; top: 2px; right: 2px; width: 15px; height: 15px; font-size: calc(9px * var(--site-type, 1)); }
 .intel-building-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 60px)); gap: 6px; margin: 7px 0; }
 .intel-building-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 59px; box-sizing: border-box; border: 1px solid var(--site-border); border-radius: var(--site-radius); background: var(--site-bg); color: var(--site-fg); cursor: help; }
 .intel-building-card .building-icon { width: 24px; height: 24px; }

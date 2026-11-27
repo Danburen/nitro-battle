@@ -59,7 +59,7 @@ export class MapLegend {
             return;
         }
         const items = spec.items
-            .map((item) => `<span class="map-legend-item">${markerHtml(item)}${escapeHtml(item.label)}</span>`)
+            .map((item) => `<span class="map-legend-item">${markerHtml(item)}<span class="map-legend-label">${escapeHtml(item.label)}</span></span>`)
             .join("");
         setGameHtml(this.el, `<div class="map-legend-head">${escapeHtml(spec.title)}</div>
             <div class="map-legend-items">${items}</div>

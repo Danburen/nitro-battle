@@ -1,9 +1,8 @@
 import { t } from "../i18n/index.ts";
 import { tendencyProfileOf, tendencyTuning } from "./ai/tendencies.ts";
 import type { AITuning } from "./ai/types.ts";
-import { isProtectedRelation, overlordOf } from "./access.ts";
+import { inSameAlliance, isProtectedRelation } from "./access.ts";
 import { applyAllianceWar } from "./alliance.ts";
-import { joinVassalDefense, applyVassalCallToArms } from "./vassal.ts";
 import { claimedStateOwners, fortifyClaimedState } from "./defense.ts";
 import type { GameCore } from "./core.ts";
 import { settlePeace, warGoalProgress, enforceWarGoal } from "./settlement.ts";
@@ -79,6 +78,16 @@ export function isPlayerState(state: GameState, stateId: number): boolean {
     });
 }
 
+/** Claims on allied territory matter to the player even without a core or direct owner. */
+function isFriendlyState(state: GameState, stateId: number): boolean {
+    const region = state.states[stateId];
+    if (!region) return false;
+    return region.provinces.some((site) => {
+        const province = state.provinces[site];
+        return inSameAlliance(state, 0, province.owner) || inSameAlliance(state, 0, province.legalOwner);
+    });
+}
+
 export function canClaimState(state: GameState, nation: number, stateId: number): boolean {
     if (state.winner !== null || !livingNation(state, nation) || !validState(state, stateId)) return false;
     if (hasStateClaim(state, nation, stateId) || !(state.nations[nation].politicalPower >= CLAIM_COST)) return false;
@@ -134,7 +143,7 @@ export function claimState(core: GameCore, nation: number, stateId: number): boo
     // Every nation with a legal/core stake receives a report. The player's is a
     // prominent warning; AI owners quietly harden the threatened state.
     const owners = new Set(claimedStateOwners(state, stateId, nation));
-    if (nation !== 0 && isPlayerState(state, stateId)) owners.add(0);
+    if (nation !== 0 && (isPlayerState(state, stateId) || isFriendlyState(state, stateId))) owners.add(0);
     for (const owner of owners) {
         if (owner === 0) {
             core.log(t("game.diplomacy.claimPlayer", {
@@ -449,18 +458,9 @@ export function startWar(core: GameCore, aggressor: number, defender: number, ac
     setWar(state, aggressor, defender, true);
     // Declaring adds a further hit on top of the shared war-pair penalty.
     shiftStability(state.nations[aggressor], -STABILITY_DECLARATION_SHIFT);
-    const protector = overlordOf(state, defender);
-    // Attacking a vassal forces its overlord into the defensive war; allies and
-    // called vassals join on both sides. Collect them all for one log headline.
+    // Allies join on both sides; collect them all for one log headline.
     const participants = new Set<number>();
-    const defenderProtector = joinVassalDefense(core, aggressor, defender, true);
-    if (defenderProtector >= 0) participants.add(defenderProtector);
-    if (protector >= 0) for (const id of applyAllianceWar(core, aggressor, protector, true)) participants.add(id);
     for (const id of applyAllianceWar(core, aggressor, defender, true)) participants.add(id);
-    // A war summons both sides' vassals: the defender's protector answers first,
-    // then each overlord calls its own dependants.
-    if (protector >= 0) for (const id of applyVassalCallToArms(core, protector, aggressor, true)) participants.add(id);
-    for (const id of applyVassalCallToArms(core, aggressor, defender, true)) participants.add(id);
     participants.delete(aggressor);
     participants.delete(defender);
     const joined = [...participants];
@@ -474,6 +474,7 @@ export function startWar(core: GameCore, aggressor: number, defender: number, ac
     }), "diplo", aggressor, true, {
         kind: "war",
         nation: aggressor,
+        declaration: true,
     });
     core.emit({ type: "war", aggressor, defender });
     core.emit({ type: "state" });
