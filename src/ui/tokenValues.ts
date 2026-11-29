@@ -48,8 +48,6 @@ export function createTokenValueResolver(context: TokenValueContext): TokenValue
                 return nation.raw;
             case "food":
                 return nation.food;
-            case "strategic":
-                return nation.strategic;
             case "politics":
             case "politicalPower":
                 return nation.politicalPower;

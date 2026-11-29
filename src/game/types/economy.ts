@@ -12,8 +12,6 @@ export const PP_CAP = 100;
 
 /** One population point on the map stands for this many people in hover/detail text. */
 export const POPULATION_PER_POINT = 10000;
-/** One manpower unit (training cost, stock, intake) stands for this many people. */
-export const MANPOWER_PER_POINT = 100;
 /** Field-troop units each population point supports under full mobilization. */
 export const ARMY_UNITS_PER_POP = 8;
 /** Eligible manpower units per population point at a 100% recruitment share. */
@@ -42,19 +40,17 @@ export const STABILITY_PRODUCTION_RANGE = 0.2;
 export const STABILITY_POLITICS_BASE = 0.5;
 export const STABILITY_POLITICS_RANGE = 0.5;
 
-/** Management-chain resources. `raw`/`strategic` are produced by province mines. */
-export type ResourceKind = "raw" | "food" | "strategic";
+/** Management-chain resources. `raw` is produced by province mines; food by provinces/farms. */
+export type ResourceKind = "raw" | "food";
 
 export const START_RESOURCES: Readonly<Record<ResourceKind, number>> = {
     raw: 20,
     food: 60,
-    strategic: 10,
 };
 
 export const RESOURCE_CAPS: Readonly<Record<ResourceKind, number>> = {
     raw: 200,
     food: 300,
-    strategic: 100,
 };
 
 /** A deposit level contributes this much base output per day before modifiers. */
@@ -73,70 +69,37 @@ export interface DepositRoll {
 
 export interface DepositBiomeRule {
     readonly raw: DepositRoll;
-    readonly strategic: DepositRoll;
 }
 
 const NO_DEPOSIT: DepositRoll = { chance: 0, levelWeights: [0, 0, 0] };
 
 /** Terrain-weighted deposit chances and richness; water never yields minerals. */
 export const DEPOSIT_BIOME_RULES: Readonly<Record<Biome, DepositBiomeRule>> = {
-    [Biome.OCEAN]: { raw: NO_DEPOSIT, strategic: NO_DEPOSIT },
-    [Biome.LAKE]: { raw: NO_DEPOSIT, strategic: NO_DEPOSIT },
-    [Biome.BEACH]: {
-        raw: { chance: 0.08, levelWeights: [8, 2, 0] },
-        strategic: { chance: 0.05, levelWeights: [9, 1, 0] },
-    },
-    [Biome.BARE]: {
-        raw: { chance: 0.24, levelWeights: [5, 4, 1] },
-        strategic: { chance: 0.18, levelWeights: [6, 3, 1] },
-    },
-    [Biome.ICE]: {
-        raw: { chance: 0.06, levelWeights: [9, 1, 0] },
-        strategic: { chance: 0.04, levelWeights: [10, 0, 0] },
-    },
-    [Biome.TUNDRA]: {
-        raw: { chance: 0.14, levelWeights: [6, 3, 1] },
-        strategic: { chance: 0.10, levelWeights: [7, 3, 0] },
-    },
-    [Biome.MOUNTAINS]: {
-        raw: { chance: 0.46, levelWeights: [3, 5, 2] },
-        strategic: { chance: 0.40, levelWeights: [3, 5, 2] },
-    },
-    [Biome.HILLS]: {
-        raw: { chance: 0.40, levelWeights: [4, 4, 2] },
-        strategic: { chance: 0.30, levelWeights: [4, 4, 2] },
-    },
-    [Biome.FOREST]: {
-        raw: { chance: 0.12, levelWeights: [7, 3, 0] },
-        strategic: { chance: 0.10, levelWeights: [8, 2, 0] },
-    },
-    [Biome.DESERT]: {
-        raw: { chance: 0.22, levelWeights: [5, 4, 1] },
-        strategic: { chance: 0.16, levelWeights: [6, 3, 1] },
-    },
-    [Biome.PLAINS]: {
-        raw: { chance: 0.10, levelWeights: [8, 2, 0] },
-        strategic: { chance: 0.06, levelWeights: [9, 1, 0] },
-    },
-    [Biome.MARSH]: {
-        raw: { chance: 0.08, levelWeights: [8, 2, 0] },
-        strategic: { chance: 0.14, levelWeights: [7, 3, 0] },
-    },
+    [Biome.OCEAN]: { raw: NO_DEPOSIT },
+    [Biome.LAKE]: { raw: NO_DEPOSIT },
+    [Biome.BEACH]: { raw: { chance: 0.08, levelWeights: [8, 2, 0] } },
+    [Biome.BARE]: { raw: { chance: 0.24, levelWeights: [5, 4, 1] } },
+    [Biome.ICE]: { raw: { chance: 0.06, levelWeights: [9, 1, 0] } },
+    [Biome.TUNDRA]: { raw: { chance: 0.14, levelWeights: [6, 3, 1] } },
+    [Biome.MOUNTAINS]: { raw: { chance: 0.46, levelWeights: [3, 5, 2] } },
+    [Biome.HILLS]: { raw: { chance: 0.40, levelWeights: [4, 4, 2] } },
+    [Biome.FOREST]: { raw: { chance: 0.12, levelWeights: [7, 3, 0] } },
+    [Biome.DESERT]: { raw: { chance: 0.22, levelWeights: [5, 4, 1] } },
+    [Biome.PLAINS]: { raw: { chance: 0.10, levelWeights: [8, 2, 0] } },
+    [Biome.MARSH]: { raw: { chance: 0.08, levelWeights: [8, 2, 0] } },
 };
 
-/** Management-chain consumption and growth tuning (step 2). */
+/** Management-chain consumption and growth tuning. */
 /** Raw units consumed per day by each production factory. */
 export const RAW_PER_PROD_FACTORY = 0.4;
-/** Strategic units consumed per day by each production factory. */
-export const STRATEGIC_PER_PROD_FACTORY = 0.05;
 /** Food produced per day per owned province and per farm (before infrastructure / occupation). */
 export const FOOD_PER_PROVINCE = 0.5;
 /** One farm feeds about as many people as a whole province of farmland. */
 export const FOOD_PER_FARM = 0.5;
 /** Food consumed per day per owned population point; regiments eat their unit profile upkeep. */
 export const FOOD_PER_POPULATION = 0.15;
-/** Production keeps at least 1% output when an input runs short (-99% cap). */
-export const SHORTAGE_FACTOR_MIN = 0.01;
+/** Raw shortage applies a fixed industrial output penalty for clarity. */
+export const RAW_SHORTAGE_INDUSTRY_FACTOR = 0.5;
 /** A daily food surplus above this share of gross production grants the growth bonus. */
 export const FOOD_SURPLUS_RATIO = 0.25;
 export const FOOD_SURPLUS_GROWTH_BONUS = 0.2;
@@ -145,12 +108,10 @@ export const POPULATION_GROWTH_BASE = 0.0015;
 /** Full growth needs a food surplus worth this share of daily production. */
 export const POPULATION_GROWTH_FOOD_RATIO = 0.1;
 export const POPULATION_MAX = 10;
-/** Daily population loss under total famine, scaled by how short the food is. */
-export const POPULATION_DECLINE_BASE = 0.001;
+/** Food shortage scales population growth to this fraction of normal growth. */
+export const FOOD_SHORTAGE_POPULATION_GROWTH_FACTOR = 0.1;
 /** Famine can shrink a province no further than its minimum starting population. */
 export const POPULATION_MIN = 1;
-/** Army organisation lost per day when strategic resources cannot cover upkeep. */
-export const STRATEGIC_SHORTAGE_ORG_PENALTY = 1;
 
 /** Per-turn output of one production factory, before infrastructure. */
 export const FACTORY_PROD_FUNDS = 2;

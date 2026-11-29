@@ -11,9 +11,10 @@ import { DAYS_PER_SEASON } from "../game/types/world.ts";
 import { t } from "../i18n/index.ts";
 import type { MessageKey } from "../i18n/index.ts";
 import { nationOverviewBody, nationStats } from "./nation-info.ts";
-import { compactNumber, peopleCount, gameText, setGameText, signedCompact, setGameHtml, game } from "./text.ts";
+import { compactNumber, peopleCount, gameText, setGameHtml, setGameText, signedCompact, game } from "./text.ts";
 import type { TextKey } from "./text.ts";
 import { nationFlagHtmlFor } from "./flags.ts";
+import { renderUiView } from "./view.ts";
 
 const SOUND_ON_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 4.5 4.5H2a.5.5 0 0 0-.5.5v6a.5.5 0 0 0 .5.5h2.5L8 14.5a.5.5 0 0 0 .8-.4V1.9a.5.5 0 0 0-.8-.4Z"/><path d="M10.5 5a3.5 3.5 0 0 1 0 6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M12.3 3a6 6 0 0 1 0 10" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`;
 const SOUND_OFF_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 4.5 4.5H2a.5.5 0 0 0-.5.5v6a.5.5 0 0 0 .5.5h2.5L8 14.5a.5.5 0 0 0 .8-.4V1.9a.5.5 0 0 0-.8-.4Z"/><path d="m10.5 6 4 4m0-4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
@@ -35,7 +36,6 @@ export class TopBar {
     private readonly resIndustry = document.querySelector<HTMLElement>("#res-industry") as HTMLElement;
     private readonly resRaw = document.querySelector<HTMLElement>("#res-raw") as HTMLElement;
     private readonly resFood = document.querySelector<HTMLElement>("#res-food") as HTMLElement;
-    private readonly resStrategic = document.querySelector<HTMLElement>("#res-strategic") as HTMLElement;
     private readonly resPp = document.querySelector<HTMLElement>("#res-pp") as HTMLElement;
     private readonly resStability = document.querySelector<HTMLElement>("#res-stability") as HTMLElement;
     private readonly countryName = document.querySelector<HTMLElement>("#top-country-name") as HTMLElement;
@@ -47,8 +47,8 @@ export class TopBar {
         this.engine = engine;
         this.sound = sound;
         this.toast = toast;
-        for (const element of [this.resStability, this.resFunds, this.resManpower, this.resIndustry, this.resRaw, this.resFood, this.resStrategic, this.resPp]) {
-            setGameHtml(element, "<span></span><i></i>");
+        for (const element of [this.resStability, this.resFunds, this.resManpower, this.resIndustry, this.resRaw, this.resFood, this.resPp]) {
+            renderUiView(element, { html: "<span></span><i></i>" });
             element.tabIndex = 0;
         }
         this.setSoundIcon();
@@ -74,10 +74,25 @@ export class TopBar {
         delta.classList.toggle("full-stack", full);
     }
 
+    /**
+     * Stability leads with a trend arrow instead of a `→target` delta: up/green
+     * while drifting toward a higher target, down/red toward a lower one, and
+     * plain white when already steady. Both arrow and value carry the tone; the
+     * target itself is explained only in the hover body.
+     */
+    private renderStability(value: number, target: number): void {
+        const diff = target - value;
+        const tone = diff < 0 ? "neg" : diff > 0 ? "pos" : "neutral";
+        const arrow = diff < 0 ? "↓" : diff > 0 ? "↑" : "";
+        const arrowHtml = arrow ? `<span class="stability-arrow game-text--${tone}">${arrow}</span>` : "";
+        setGameHtml(this.resStability.firstElementChild as HTMLElement, `${arrowHtml}[[stability:${value}:${tone}]]`);
+        setGameText(this.resStability.lastElementChild as HTMLElement, "");
+    }
+
     render(): void {
         const state = this.engine.state;
         const player = state.nations[0];
-        setGameHtml(this.countryFlag, nationFlagHtmlFor(state, 0, 22));
+        renderUiView(this.countryFlag, { html: nationFlagHtmlFor(state, 0, 22) });
         setGameText(this.countryLabel, player.name, "plain");
         this.countryName.dataset.tooltipTitle = player.name;
         this.countryName.dataset.tooltipHtml = nationOverviewBody(state, nationStats(state, 0));
@@ -114,7 +129,7 @@ export class TopBar {
                 count: snap.occupiedProvinces,
             })
             : "";
-        this.renderResource(this.resStability, "stability", Math.round(snap.value), `→${Math.round(snap.target)}`);
+        this.renderStability(Math.round(snap.value), Math.round(snap.target));
         this.resStability.dataset.tooltipTitle = "[[stability]]";
         this.resStability.dataset.tooltipBody = t("ui.topbar.stability.body", {
             value: Math.round(snap.value),
@@ -136,6 +151,7 @@ export class TopBar {
             factories: signed(detail.funds.factories),
             infrastructure: signed(detail.funds.infrastructure),
             policyBonus: policyPercent(detail.funds.policyMult),
+            tendencyBonus: policyPercent(detail.funds.tendencyMult),
             stabilityFactor: economyFactor.toFixed(2),
             upkeep: fmt(detail.funds.upkeep),
             net: signed(detail.funds.net),
@@ -199,20 +215,6 @@ export class TopBar {
             cap: foodFlow.cap,
         });
 
-        const strategicFlow = chain.strategic;
-        this.renderResource(this.resStrategic, "strategic", Math.floor(player.strategic), signedCompact(rates.strategic), player.strategic >= strategicFlow.cap);
-        this.resStrategic.dataset.tooltipTitle = t("ui.topbar.tip.reserve", { token: "strategic" });
-        this.resStrategic.dataset.tooltipBody = t("ui.topbar.strategic.body", {
-            mines: signed(strategicFlow.mines),
-            factoryUse: fmt(strategicFlow.factoryUse),
-            armyUse: fmt(strategicFlow.armyUse),
-            net: signed(strategicFlow.net),
-            status: strategicFlow.shortage
-                ? t("ui.topbar.strategic.shortage")
-                : t("ui.topbar.strategic.surplus"),
-            cap: strategicFlow.cap,
-        });
-
         this.renderResource(this.resPp, "politics", Math.floor(player.politicalPower), `+${compactNumber(Math.round(rates.politicalPower))}`, player.politicalPower >= PP_CAP);
         const diplomaticUpkeep = state.diplomaticActions
             .filter((action) => action.nation === 0)
@@ -224,6 +226,7 @@ export class TopBar {
             base: detail.political.base,
             admin: detail.political.admin,
             policy: detail.political.policy,
+            tendency: signed(detail.political.tendency),
             stabilityFactor: detail.political.stability.toFixed(2),
             diploUpkeep: diplomaticUpkeep > 0
                 ? t("ui.topbar.politics.diploUpkeep", { amount: diplomaticUpkeep })
@@ -247,7 +250,7 @@ export class TopBar {
     }
 
     setSoundIcon(): void {
-        setGameHtml(this.soundBtn, this.sound.muted ? SOUND_OFF_ICON : SOUND_ON_ICON);
+        renderUiView(this.soundBtn, { html: this.sound.muted ? SOUND_OFF_ICON : SOUND_ON_ICON });
         this.soundBtn.setAttribute("aria-label", this.sound.muted ? t("ui.topbar.sound.enable") : t("ui.topbar.sound.disable"));
         this.soundBtn.classList.toggle("muted", this.sound.muted);
     }

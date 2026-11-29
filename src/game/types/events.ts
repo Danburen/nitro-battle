@@ -14,6 +14,8 @@ export type EngineEvent =
           outcome: CombatOutcome;
           attackerLoss: number;
           defenderLoss: number;
+          attackerRegimentsLost: number;
+          defenderRegimentsLost: number;
           garrisonBefore: number;
           garrisonAfter: number;
           attackerOrg: number;

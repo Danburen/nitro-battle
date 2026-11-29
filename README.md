@@ -1,14 +1,14 @@
 # Nitro Battle · 硝基战役
 
-零运行时依赖的单机回合制大战略游戏：Voronoi 程序生成大陆、军团与补给、外交与政策。同一份代码跑网页与 Electron 桌面端。
+零运行时依赖的单机回合制大战略游戏：Voronoi 程序生成大陆，省份即时征兵，省份自动争夺，政策外交、双边共同防御条约与六资源经济。同一份代码跑网页与 Electron 桌面端。
 
-完整上下文见 [`.ai/PROJECT.md`](.ai/PROJECT.md)。
+完整架构见 [`.ai/PROJECT.md`](.ai/PROJECT.md)，AI 倾向见 [`docs/ai-tendencies.md`](docs/ai-tendencies.md)。
 
 ## 网页版
 
 ```bash
 npm install
-npm run dev        # http://127.0.0.1:5173
+npm run dev        # http://127.0.0.1:5000
 npm run build      # → dist/（相对路径产物，可静态托管）
 npm run preview    # 预览 dist/
 ```
@@ -29,19 +29,21 @@ npm run electron:build   # 打安装包 → release/（Windows NSIS / macOS dmg 
 ## 检查
 
 ```bash
-npm run typecheck   # tsc -b（tsconfig.app 浏览器侧 + tsconfig.node 脚本侧）
+npm run typecheck   # tsc -b（浏览器侧 + 脚本/测试/桌面侧）
 npm run lint
-npm test            # node --test，226 个回归用例
+npm test            # node --test src/tests/*-regression.ts
 ```
+
+日常验证优先用 Playwright 做可视化检查；提交前按序跑 typecheck → lint → test → build。
 
 ## 图标来源
 
-`public/assets/icons/` 下的单色 SVG 均取自 [Lucide](https://lucide.dev/)（`lucide-static` v1.79.0），采用 **ISC 许可证**，可免费商用、无需署名；每个文件顶部保留了原始 `@license` 注释。界面通过 CSS mask（`ui/text.ts` 的 `iconMaskStyle`）渲染，颜色统一继承 `currentColor`；地图上的资源图标另经 canvas（`render/icons.ts` 的 `drawIcon`）渲染。建筑与定位图标（`building-*.svg`、`location.svg`）同样来自 Lucide。若需署名，可标注「Icons by Lucide (ISC)」。
+`public/assets/icons/` 下的单色 SVG 均取自 [Lucide](https://lucide.dev/)（`lucide-static` v1.79.0），采用 **ISC 许可证**，可免费商用、无需署名；每个文件顶部保留了原始 `@license` 注释。界面通过 CSS mask 渲染，颜色继承 `currentColor`；地图上的资源图标另经 canvas 绘制。建筑与定位图标同样来自 Lucide。若需署名，可标注「Icons by Lucide (ISC)」。
 
 地图容量标签上的「工 / 农 / 基 / 政 / 补 / 防」为纯文本单字，不是 emoji，不涉及图标授权。
 
 ## 其他
 
 ```bash
-npm run gen:names   # 地名池生成脚本：node src/tools/gen-names.ts --seed 42 --count 8
+npm run gen:names   # 地名池生成脚本：node scripts/gen-names.ts --seed 42 --count 8
 ```

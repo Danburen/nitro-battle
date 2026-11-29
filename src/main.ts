@@ -8,7 +8,9 @@ import type { GameSettings, TerrainTuning } from "./types/settings.ts";
 import { mapSizeForCells } from "./types/settings.ts";
 import { generateWorld, buildWorld } from "./game/generator/index.ts";
 import { DEFAULT_TERRAIN_PARAMS } from "./game/terrain/biome.ts";
-import { setPlayerNation } from "./game/player.ts";
+import { applyPlayerTendency, setPlayerNation } from "./game/player.ts";
+import { AI_TENDENCY_IDS } from "./game/ai/tendencies/index.ts";
+import type { AITendencyId } from "./game/ai/types.ts";
 import { MapRenderer } from "./render/renderer.ts";
 import { GameUI } from "./ui/index.ts";
 import { mountLayout } from "./ui/layout.ts";
@@ -17,8 +19,10 @@ import type { SoundContext } from "./audio/index.ts";
 import { desktop } from "./desktop.ts";
 import { initGuide } from "./guide.ts";
 import { getLocale, isLocale, setLocale, t } from "./i18n/index.ts";
-import { escapeHtml, setGameHtml, setGameText } from "./ui/text.ts";
+import { html, setGameText } from "./ui/text.ts";
 import { nationFlagHtmlFor } from "./ui/flags.ts";
+import { renderUiView, trustedParts } from "./ui/view.ts";
+import { setTendencyTip, tendencyBlurbOf } from "./ui/tendency.ts";
 import { nationDisplayColor } from "./game/access.ts";
 import { createDebug } from "./debug/bootstrap.ts";
 import { DebugEventLog } from "./debug/services/eventLog.ts";
@@ -124,6 +128,8 @@ const cellsCustom = document.querySelector<HTMLElement>("#cells-custom") as HTML
 const nationPresetButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-nation-preset]")];
 const cellsPresetButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-cells-preset]")];
 const balanceButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-balance]")];
+const tendencySelect = document.querySelector<HTMLSelectElement>("#tendency-select") as HTMLSelectElement;
+const tendencyBlurb = document.querySelector<HTMLElement>("#tendency-blurb") as HTMLElement;
 const terrainInputs = [...newgameOverlay.querySelectorAll<HTMLInputElement>("[data-terrain]")];
 const terrainModeButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-terrain-mode]")];
 const genOverlay = document.querySelector<HTMLElement>("#gen-overlay") as HTMLElement;
@@ -149,7 +155,10 @@ let newGameFromStart = false;
 let nationPreset: number | null = 6;
 let cellsPreset: number | null = 1500;
 let balanceNations = false;
-let lastSettings: GameSettings = { seed: 0, mapSize: "standard", nationCount: 6, mapCells: 1500 };
+let lastSettings: GameSettings = {
+    seed: 0, mapSize: "standard", nationCount: 6, mapCells: 1500,
+    playerTendency: "balanced",
+};
 
 const debugContext: DebugContext = {
     get engine() { return engine; },
@@ -199,6 +208,16 @@ function syncBalanceChoice(): void {
     }
 }
 
+/** Keep the one-line blurb and the shared full-description hover on the current choice. */
+function syncTendencyView(): void {
+    const raw = tendencySelect.value as AITendencyId;
+    const id = AI_TENDENCY_IDS.includes(raw) ? raw : "balanced";
+    tendencyBlurb.textContent = tendencyBlurbOf(id);
+    setTendencyTip(tendencyBlurb, id);
+}
+tendencySelect.addEventListener("change", syncTendencyView);
+syncTendencyView();
+
 function syncTerrainOutputs(): void {
     for (const input of terrainInputs) {
         const key = input.dataset.terrain;
@@ -246,6 +265,7 @@ function readNewGameSettings(): GameSettings {
     const terrain = terrainMode === "custom"
         ? Object.fromEntries(terrainInputs.map((input) => [input.dataset.terrain, Number(input.value)])) as TerrainTuning
         : undefined;
+    const tendencyValue = tendencySelect.value as AITendencyId;
     return {
         seed,
         mapSize: mapSizeForCells(cells),
@@ -253,6 +273,7 @@ function readNewGameSettings(): GameSettings {
         mapCells: cells,
         terrain,
         balanceNations,
+        playerTendency: AI_TENDENCY_IDS.includes(tendencyValue) ? tendencyValue : "balanced",
     };
 }
 
@@ -332,6 +353,7 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
             // Commit the inspected nation, then rebuild the UI as the campaign HUD.
             const committed = engine!.state;
             setPlayerNation(committed, nationId);
+            applyPlayerTendency(committed);
             startGame(committed);
         },
     });
@@ -390,6 +412,7 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
 function startDebugGame(settings: GameSettings, nation = 0): void {
     const state = generateWorld(settings);
     setPlayerNation(state, nation);
+    applyPlayerTendency(state);
     startGame(state);
 }
 
@@ -399,7 +422,7 @@ function beginCampaign(settings: GameSettings): void {
     newGameFromStart = false;
     const token = ++generationToken;
     pendingState = null;
-    setGameHtml(nationOptions, "");
+    renderUiView(nationOptions, { html: "" });
     startOverlay.classList.add("hidden");
     newgameOverlay.classList.add("hidden");
     pickerOverlay.classList.add("hidden");
@@ -439,11 +462,15 @@ function setGenProgress(ratio: number, label: string): void {
 }
 
 function renderNationOptions(state: GameState): void {
-    setGameHtml(nationOptions, state.nations.map((nation) => `
-        <button class="nation-option" type="button" data-nation="${nation.id}" style="--nc:${escapeHtml(nationDisplayColor(state, nation.id))}">
-            ${nationFlagHtmlFor(state, nation.id, 26)}
-            <span class="nation-option-name">${escapeHtml(nation.name)}</span>
-        </button>`).join(""));
+    const rows = state.nations.map((nation) => {
+        const parts = trustedParts({ flag: nationFlagHtmlFor(state, nation.id, 26) });
+        return html`<button class="nation-option" type="button" data-nation="${nation.id}" style="--nc:${nationDisplayColor(state, nation.id)}">
+            ${parts.flag}
+            <span class="nation-option-name">${nation.name}</span>
+        </button>`;
+    }).join("");
+    const parts = trustedParts({ rows });
+    renderUiView(nationOptions, { html: html`${parts.rows}` });
 }
 
 /** Enter the pre-game inspection with a nation selected; the campaign starts only on 开始游戏. */

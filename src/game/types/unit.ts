@@ -19,8 +19,6 @@ export interface UnitProfile {
     readonly trainDays: number;
     /** Daily funds upkeep (existing). */
     readonly upkeep: number;
-    /** Daily strategic-resource upkeep of one regiment. */
-    readonly strategicUpkeep: number;
     /** Daily food upkeep of one regiment. */
     readonly foodUpkeep: number;
     /** Daily industrial upkeep of one regiment. */
@@ -40,7 +38,6 @@ export const UNIT_PROFILES: Readonly<Record<UnitKind, UnitProfile>> = {
         industryCost: 0,
         trainDays: 1,
         upkeep: 1,
-        strategicUpkeep: 0,
         foodUpkeep: 0.2,
         industryUpkeep: 0,
         mp: 3,
@@ -56,7 +53,6 @@ export const UNIT_PROFILES: Readonly<Record<UnitKind, UnitProfile>> = {
         industryCost: 30,
         trainDays: 2,
         upkeep: 3,
-        strategicUpkeep: 0.3,
         foodUpkeep: 0.3,
         industryUpkeep: 0.2,
         mp: 5,
@@ -72,7 +68,6 @@ export const UNIT_PROFILES: Readonly<Record<UnitKind, UnitProfile>> = {
         industryCost: 20,
         trainDays: 2,
         upkeep: 2,
-        strategicUpkeep: 0.1,
         foodUpkeep: 0.3,
         industryUpkeep: 0.1,
         mp: 2,
@@ -91,5 +86,4 @@ export const UNIT_KINDS: readonly UnitKind[] = [
 export const MAX_HP = 10;
 /** Regiments one army (军团) may hold. */
 export const REGIMENT_CAP = 12;
-export const DEPLOY_REFUND = 0.5;
 export const BUILD_REFUND = 0.5;

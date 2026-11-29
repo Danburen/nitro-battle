@@ -36,7 +36,10 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
     const names = new NameGenerator(new LCGRandom(settings.seed ^ 0x5eed));
     const states = generateStates(graph, terrain, provinces, components, rand, names, settings);
     yield { label: t("game.generator.stage.nations"), progress: 0.74 };
-    const nations = generateNations(graph, provinces, states, mainland, settings.nationCount, rand, names, settings.seed);
+    const nations = generateNations(
+        graph, provinces, states, mainland, settings.nationCount, rand, names, settings.seed,
+        settings.playerTendency,
+    );
     yield { label: t("game.generator.stage.armies"), progress: 0.9 };
     const state: GameState = {
         settings,
@@ -47,7 +50,6 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
         nations,
         armies: new Map(),
         armyAt: Array.from({ length: graph.sites.length }, () => null),
-        deployments: [],
         construction: [],
         supply: null,
         supplyDirty: true,
@@ -62,20 +64,19 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
         claims: [],
         diplomaticActions: [],
         wars: [],
-        alliances: [],
+        defensePacts: [],
         diplomaticRequests: [],
         tradeAgreements: [],
         nextTradeId: 1,
-        allianceCooldown: nations.map(() => nations.map(() => -1)),
+        defensePactCooldown: nations.map(() => nations.map(() => -1)),
         requestCooldown: createRequestCooldown(nations.length),
         nextDiplomaticActionId: 1,
-        nextAllianceId: 1,
+        nextDefensePactId: 1,
         nextRequestId: 1,
         log: [],
         winner: null,
         nextArmyId: 1,
         nextRegimentId: 1,
-        nextDeploymentId: 1,
         nextConstructionId: 1,
         stats: { battles: 0, captures: 0, recruited: 0, losses: 0 },
     };

@@ -4,26 +4,24 @@ export type LogTone = "info" | "combat" | "capture" | "econ" | "diplo" | "system
 
 export type BattleOutcome = "ongoing" | "repelled" | "captured";
 
-/** One resolved battle round, kept on the log so the feed can digest multi-day battles. */
+/** One resolved province battle, attached to the capture log entry. */
 export interface BattleReport {
     readonly attacker: number;
     readonly defender: number;
-    readonly rounds: number;
+    /** HP lost by each side, garrison included on the defense. */
     readonly attackLoss: number;
     readonly defenseLoss: number;
-    /** Battle-to-date casualties; capture reports use these so the result line is not just the last round. */
-    readonly totalAttackLoss?: number;
-    readonly totalDefenseLoss?: number;
+    /** Destroyed regiments, tracked separately so HP loss is not double-counted. */
+    readonly attackRegimentsLost: number;
+    readonly defenseRegimentsLost: number;
+    /** Organization remaining after the clash. */
+    readonly attackerOrg: number;
+    readonly defenderOrg: number;
     readonly breach: boolean;
     readonly outcome: BattleOutcome;
 }
 
-export type LogEventKind = "capture" | "battle-round" | "production" | "season" | "war" | "peace" | "annex" | "global" | "claim";
-
-export interface LogItemCount {
-    readonly label: string;
-    readonly count: number;
-}
+export type LogEventKind = "capture" | "season" | "war" | "peace" | "annex" | "global" | "claim";
 
 /** Structured payload behind a log line; the feed aggregates these instead of raw text. */
 export interface LogEvent {
@@ -36,12 +34,8 @@ export interface LogEvent {
     readonly stateName?: string;
     readonly stateFlipped?: boolean;
     readonly battle?: BattleReport;
-    /** True only for a formal declaration, not for allies joining an existing war. */
+    /** True only for a formal declaration, not for a pact partner joining an existing war. */
     readonly declaration?: boolean;
-    readonly action?: "train" | "build" | "deploy";
-    readonly stage?: "start" | "done";
-    readonly items?: readonly LogItemCount[];
-    readonly places?: readonly string[];
     readonly season?: string;
 }
 

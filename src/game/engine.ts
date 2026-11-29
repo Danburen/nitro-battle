@@ -4,22 +4,17 @@ import { cancelDiplomaticAction, claimState, cancelClaim, prepareDiplomaticActio
 import { enforceWarGoal } from "./settlement.ts";
 import { respondDiplomaticRequest as respondDiplomaticRequestOf } from "./requestHandlers.ts";
 import {
-    createAlliance as createAllianceOf,
-    inviteToAlliance as inviteToAllianceOf,
-    leaveAlliance as leaveAllianceOf,
-    requestJoinAlliance as requestJoinAllianceOf,
-} from "./alliance.ts";
+    breakDefensePact as breakDefensePactOf,
+    proposeDefensePact as proposeDefensePactOf,
+} from "./defensePact.ts";
 import { cancelPolicySwitch, startPolicySwitch } from "./policy.ts";
 import { proposeTrade as proposeTradeOf } from "./trade.ts";
 import {
     cancelBuild,
-    cancelTrain,
     enqueueBuild,
     enqueueProvinceBuild,
-    enqueueTrain,
     reorderConstruction,
     setFactoryProduction,
-    setTrainDestination,
 } from "./production.ts";
 import { endTurn } from "./turn.ts";
 import type { ProvinceStance } from "./types/entities.ts";
@@ -56,18 +51,6 @@ export class GameEngine extends GameCore {
     }
 
     // ---- production (game/production.ts) ----
-
-    queueTrain(kind: UnitKind, destination: number | null): boolean {
-        return enqueueTrain(this, 0, kind, destination);
-    }
-
-    cancelTrain(orderId: number): boolean {
-        return cancelTrain(this, orderId);
-    }
-
-    setTrainDestination(orderId: number, site: number | null): boolean {
-        return setTrainDestination(this, orderId, site);
-    }
 
     queueBuild(stateId: number, kind: StateBuildingKind): boolean {
         return enqueueBuild(this, 0, stateId, kind);
@@ -132,26 +115,19 @@ export class GameEngine extends GameCore {
         return respondPeace(this, fromId, accept);
     }
 
-    // ---- alliances & requests (game/alliance.ts, game/requestHandlers.ts) ----
+    // ---- defense pacts & requests (game/defensePact.ts, game/requestHandlers.ts) ----
 
     respondDiplomaticRequest(requestId: number, accept: boolean): boolean {
         return respondDiplomaticRequestOf(this, requestId, accept);
     }
 
-    createAlliance(): boolean {
-        return createAllianceOf(this, 0) !== null;
+    /** One action to propose a bilateral, defensive-only pact. */
+    proposeDefensePact(targetId: number): boolean {
+        return proposeDefensePactOf(this, 0, targetId);
     }
 
-    inviteToAlliance(targetId: number): boolean {
-        return inviteToAllianceOf(this, 0, targetId);
-    }
-
-    requestJoinAlliance(leaderId: number): boolean {
-        return requestJoinAllianceOf(this, 0, leaderId);
-    }
-
-    leaveAlliance(): boolean {
-        return leaveAllianceOf(this, 0);
+    breakDefensePact(targetId: number): boolean {
+        return breakDefensePactOf(this, 0, targetId);
     }
 
     // ---- trade (game/trade.ts) ----

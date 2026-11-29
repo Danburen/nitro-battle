@@ -1,5 +1,6 @@
-import { escapeHtml, gameText, setGameHtml } from "./text.ts";
+import { gameText, html } from "./text.ts";
 import { rawTooltipAttrs, tooltipAttrs } from "./tooltip.ts";
+import { renderUiView, trustedParts } from "./view.ts";
 
 /** Shared panel chrome: every panel head carries title, optional [i] help and a right-aligned status. */
 
@@ -28,22 +29,33 @@ export interface PanelHeadSpec {
 /** Unfinished business marker is left to callers; the button itself is shared. */
 export function helpButton(help: HelpSpec, attrs = ""): string {
     const label = help.label ?? help.title;
-    return `<button type="button" 
-                    class="intel-help intel-info" 
-                    aria-label="${escapeHtml(gameText(label, "plain"))}" ${attrs} ${tooltipAttrs(help.title, help.body)}>i
-            </button>`;
+    const parts = trustedParts({ attrs: `${attrs} ${tooltipAttrs(help.title, help.body)}` });
+    return html`<button type="button" class="intel-help intel-info" aria-label="${gameText(label, "plain")}" ${parts.attrs}>i</button>`;
 }
 
 /** Same chrome as `helpButton`, but the body is trusted, already-rendered HTML. */
 export function richHelpButton(title: string, bodyHtml: string, label = title, attrs = ""): string {
-    const markup = `<div class="tip-reason">${bodyHtml}</div>`;
-    return `<button type="button" class="intel-help intel-info" aria-label="${escapeHtml(gameText(label, "plain"))}" ${attrs} ${tooltipAttrs(title, "")} ${rawTooltipAttrs(markup)}>i</button>`;
+    const body = trustedParts({ body: bodyHtml });
+    const markup = html`<div class="tip-reason">${body.body}</div>`;
+    const parts = trustedParts({ attrs: `${attrs} ${tooltipAttrs(title, "")} ${rawTooltipAttrs(markup)}` });
+    return html`<button type="button" class="intel-help intel-info" aria-label="${gameText(label, "plain")}" ${parts.attrs}>i</button>`;
 }
 
 export function panelHead(spec: PanelHeadSpec): string {
-    return `<div class="panel-head"><div class="panel-head-main"><h2>${escapeHtml(spec.title)}</h2>${spec.titleExtras ?? ""}${
-        spec.help ? helpButton(spec.help, spec.helpAttrs ?? "") : ""
-    }</div>${spec.extras ?? ""}${spec.status ? `<span class="objective">${spec.status}</span>` : ""}</div>`;
+    let status = "";
+    if (spec.status) {
+        const statusParts = trustedParts({ status: spec.status });
+        status = html`<span class="objective">${statusParts.status}</span>`;
+    }
+    const parts = trustedParts({
+        titleExtras: spec.titleExtras ?? "",
+        help: spec.help ? helpButton(spec.help, spec.helpAttrs ?? "") : "",
+        extras: spec.extras ?? "",
+        status,
+    });
+    return html`<div class="panel-head"><div class="panel-head-main"><h2>${spec.title}</h2>${parts.titleExtras}${
+        parts.help
+    }</div>${parts.extras}${parts.status}</div>`;
 }
 
 export interface PanelView {
@@ -62,7 +74,10 @@ export function renderPanel(el: HTMLElement, view: PanelView): void {
     const active = document.activeElement instanceof HTMLElement && el.contains(document.activeElement)
         ? document.activeElement : null;
     const focusValue = active?.getAttribute(focusAttr);
-    setGameHtml(el, `${view.head}<div class="panel-body${view.bodyClass ? ` ${view.bodyClass}` : ""}">${view.body}</div>`);
+    const parts = trustedParts({ head: view.head, body: view.body });
+    renderUiView(el, {
+        html: html`${parts.head}<div class="panel-body${view.bodyClass ? ` ${view.bodyClass}` : ""}">${parts.body}</div>`,
+    });
     const body = el.querySelector<HTMLElement>(".panel-body");
     if (body) body.scrollTop = scrollTop;
     if (focusValue) {
@@ -97,7 +112,7 @@ export class PanelShell {
     }
 
     clear(): void {
-        setGameHtml(this.el, "");
+        renderUiView(this.el, { html: "" });
     }
 
     render(view: PanelView): void {

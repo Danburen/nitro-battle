@@ -2,6 +2,15 @@ import { NEUTRAL } from "./types/world.ts";
 import type { GameState } from "./types/state.ts";
 import type { LogEvent } from "./types/log.ts";
 import type { Nation } from "./types/entities.ts";
+import type { AITendencyId } from "./ai/types.ts";
+
+/** The briefing swap moves a chosen nation to id 0; keep the player's setup on that start. */
+export function applyPlayerTendency(state: GameState): void {
+    const player = state.nations[0];
+    if (!player) return;
+    const tendency: AITendencyId = state.settings.playerTendency ?? player.tendency ?? "balanced";
+    state.nations[0] = { ...player, tendency };
+}
 
 /**
  * Promote the chosen generated nation to player id 0.
@@ -17,7 +26,7 @@ export function setPlayerNation(state: GameState, chosen: number): boolean {
     swapAxes(state.war, chosen);
     swapAxes(state.warSince, chosen);
     swapAxes(state.truce, chosen);
-    swapAxes(state.allianceCooldown, chosen);
+    swapAxes(state.defensePactCooldown, chosen);
     for (const matrix of Object.values(state.requestCooldown)) swapAxes(matrix, chosen);
     swapPair(state.peaceCooldown, chosen);
     for (let i = 0; i < state.peaceOffers.length; i++) state.peaceOffers[i] = mapId(state.peaceOffers[i]);
@@ -29,10 +38,6 @@ export function setPlayerNation(state: GameState, chosen: number): boolean {
     }
     for (const army of [...state.armies.values()]) {
         state.armies.set(army.id, { ...army, nation: mapId(army.nation) });
-    }
-    for (let i = 0; i < state.deployments.length; i++) {
-        const order = state.deployments[i];
-        state.deployments[i] = { ...order, nation: mapId(order.nation) };
     }
     for (let i = 0; i < state.construction.length; i++) {
         const order = state.construction[i];
@@ -47,9 +52,9 @@ export function setPlayerNation(state: GameState, chosen: number): boolean {
         war.aggressor = mapId(war.aggressor);
         war.defender = mapId(war.defender);
     }
-    for (const alliance of state.alliances) {
-        alliance.leader = mapId(alliance.leader);
-        for (let i = 0; i < alliance.members.length; i++) alliance.members[i] = mapId(alliance.members[i]);
+    for (let i = 0; i < state.defensePacts.length; i++) {
+        const pact = state.defensePacts[i];
+        state.defensePacts[i] = { ...pact, a: mapId(pact.a), b: mapId(pact.b) };
     }
     for (let i = 0; i < state.diplomaticRequests.length; i++) {
         const request = state.diplomaticRequests[i];

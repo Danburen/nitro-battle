@@ -1,12 +1,13 @@
 import { INFRASTRUCTURE_MAX } from "../game/types/building.ts";
 import { NEUTRAL } from "../game/types/world.ts";
 import type { GameState } from "../game/types/state.ts";
-import { ALLIANCE_HELP_BODY, allianceOf } from "../game/alliance.ts";
+import { hasDefensePact } from "../game/access.ts";
 import { stabilityOf } from "../game/stability.ts";
-import { t } from "../i18n";
-import { escapeHtml } from "./text.ts";
+import { t } from "../i18n/index.ts";
+import { html } from "./text.ts";
 import { helpButton } from "./panel.ts";
 import { tendencyBadge } from "./tendency.ts";
+import { resolveTexts, trustedParts } from "./view.ts";
 
 /**
  * One nation-overview implementation shared by every surface: the nation
@@ -111,27 +112,47 @@ export function nationFigures(stats: NationStats): NationFigures {
     };
 }
 
-/** Shared stat rows (everything before alliance/vendor extras). */
+/** Shared stat rows (everything before the pact extra). */
 export function nationInfoRows(state: GameState, stats: NationStats): string {
     const nation = state.nations[stats.nationId];
     const capital = nation ? state.provinces[nation.capital]?.name ?? t("misc.common.unknown") : t("misc.common.unknown");
     const stability = nation ? Math.round(stabilityOf(nation)) : 0;
     const figures = nationFigures(stats);
     const industryWidth = Math.round(Math.max(0.04, figures.industryRatio) * 100);
-    return `<div class="kv-row"><dt>${t("misc.nationInfo.provinces")}</dt><dd><span class="game-text game-text--construction">${t("misc.nationInfo.provinceValue", { provinces: stats.provinces, states: stats.states })}</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.capital")}</dt><dd><span class="game-text game-text--keyword">${escapeHtml(capital)}</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.cities")}</dt><dd><span class="game-text game-text--construction">${t("misc.nationInfo.countSites", { count: stats.cities })}</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.industryLevel")}</dt><dd>
+    const text = resolveTexts({
+        provinces: ["misc.nationInfo.provinces"],
+        provinceValue: ["misc.nationInfo.provinceValue", { provinces: stats.provinces, states: stats.states }],
+        capital: ["misc.nationInfo.capital"],
+        cities: ["misc.nationInfo.cities"],
+        citiesCount: ["misc.nationInfo.countSites", { count: stats.cities }],
+        industryLevel: ["misc.nationInfo.industryLevel"],
+        factoriesUnit: ["misc.nationInfo.factoriesUnit"],
+        farms: ["misc.nationInfo.farms"],
+        farmsCount: ["misc.nationInfo.countSites", { count: stats.farms }],
+        infrastructure: ["misc.nationInfo.infrastructure"],
+        infrastructureAverage: ["misc.nationInfo.infrastructureAverage", {
+            value: figures.infrastructureAverage.toFixed(1), max: INFRASTRUCTURE_MAX,
+        }],
+        armies: ["misc.nationInfo.armies"],
+        armyValue: ["misc.nationInfo.armyValue", { armies: stats.armies, regiments: stats.regiments }],
+        stability: ["misc.nationInfo.stability"],
+        tendency: ["misc.tendency.title"],
+    });
+    const parts = trustedParts({ badge: nation ? tendencyBadge(nation, state) : "—" });
+    return html`<div class="kv-row"><dt>${text.provinces}</dt><dd><span class="game-text game-text--construction">${text.provinceValue}</span></dd></div>
+        <div class="kv-row"><dt>${text.capital}</dt><dd><span class="game-text game-text--keyword">${capital}</span></dd></div>
+        <div class="kv-row"><dt>${text.cities}</dt><dd><span class="game-text game-text--construction">${text.citiesCount}</span></dd></div>
+        <div class="kv-row"><dt>${text.industryLevel}</dt><dd>
             <span class="industry-line">
                 <span class="industry-meter"><i style="width:${industryWidth}%"></i></span>
-                <b class="game-text--industry">${stats.factories}</b>${t("misc.nationInfo.factoriesUnit")}
+                <b class="game-text--industry">${stats.factories}</b>${text.factoriesUnit}
             </span>
         </dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.farms")}</dt><dd><span class="game-text game-text--funds">${t("misc.nationInfo.countSites", { count: stats.farms })}</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.infrastructure")}</dt><dd><span class="game-text game-text--construction">${figures.coverage}%</span><span class="kv-note">${t("misc.nationInfo.infrastructureAverage", { value: figures.infrastructureAverage.toFixed(1), max: INFRASTRUCTURE_MAX })}</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.armies")}</dt><dd><span class="game-text game-text--manpower">${t("misc.nationInfo.armyValue", { armies: stats.armies, regiments: stats.regiments })}</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.nationInfo.stability")}</dt><dd><span class="game-text game-text--stability">${stability}</span><span class="kv-note">0–100</span></dd></div>
-        <div class="kv-row"><dt>${t("misc.tendency.title")}</dt><dd>${nation ? tendencyBadge(nation, state) : "—"}</dd></div>`;
+        <div class="kv-row"><dt>${text.farms}</dt><dd><span class="game-text game-text--funds">${text.farmsCount}</span></dd></div>
+        <div class="kv-row"><dt>${text.infrastructure}</dt><dd><span class="game-text game-text--construction">${figures.coverage}%</span><span class="kv-note">${text.infrastructureAverage}</span></dd></div>
+        <div class="kv-row"><dt>${text.armies}</dt><dd><span class="game-text game-text--manpower">${text.armyValue}</span></dd></div>
+        <div class="kv-row"><dt>${text.stability}</dt><dd><span class="game-text game-text--stability">${stability}</span></dd></div>
+        <div class="kv-row"><dt>${text.tendency}</dt><dd>${parts.badge}</dd></div>`;
 }
 
 /**
@@ -141,15 +162,20 @@ export function nationInfoRows(state: GameState, stats: NationStats): string {
  */
 export function nationOverviewBody(state: GameState, stats: NationStats, extraClass = ""): string {
     const nationId = stats.nationId;
-    const targetAlliance = allianceOf(state, nationId);
-    const allianceText = targetAlliance
-        ? t("misc.nationInfo.allianceText", {
-            name: state.nations[targetAlliance.leader]?.name ?? "?",
-            count: targetAlliance.members.length,
-        })
-        : t("misc.common.none");
-    return `<dl class="kv${extraClass}">
-        ${nationInfoRows(state, stats)}
-        <div class="kv-row"><dt>${t("misc.nationInfo.alliance")}</dt><dd>${escapeHtml(allianceText)} ${helpButton({ title: t("misc.nationInfo.allianceHelp"), body: ALLIANCE_HELP_BODY })}</dd></div>
+    const pact = hasDefensePact(state, 0, nationId);
+    const text = resolveTexts({
+        pact: ["misc.nationInfo.pact"],
+        pactHelp: ["misc.nationInfo.pactHelp"],
+        pactText: pact
+            ? ["misc.nationInfo.pactText", { name: state.nations[nationId]?.name ?? "?" }]
+            : ["misc.common.none"],
+    });
+    const parts = trustedParts({
+        rows: nationInfoRows(state, stats),
+        help: helpButton({ title: text.pactHelp, body: t("game.defensePact.help.body") }),
+    });
+    return html`<dl class="kv${extraClass}">
+        ${parts.rows}
+        <div class="kv-row"><dt>${text.pact}</dt><dd>${text.pactText} ${parts.help}</dd></div>
     </dl>`;
 }

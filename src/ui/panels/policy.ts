@@ -4,11 +4,11 @@ import { categoryModifiers, conscriptionProfile, policyTransitionProgress } from
 import { CONSCRIPTION_POLICIES, ECONOMY_POLICIES, OCCUPATION_POLICIES, POLICY_SWITCH_COST, POLICY_SWITCH_DAYS, POLICY_SWITCH_UPKEEP } from "../../game/types/policy.ts";
 import type { PolicyCategory, PolicyModifiers, PolicyTransition } from "../../game/types/policy.ts";
 import { t } from "../../i18n/index.ts";
-import { game, html, rawHtml } from "../text.ts";
+import { game, html } from "../text.ts";
 import { panelHead, renderPanel } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { tooltipAttrs } from "../tooltip.ts";
-import { gameHtml, scopedTexts } from "../view.ts";
+import { gameHtml, scopedTexts, trustedParts } from "../view.ts";
 
 const CLOCK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.4 2"/></svg>`;
 
@@ -121,9 +121,14 @@ function chipHtml(
         tip = `${profile.desc}\n${texts.tipStart}`;
     }
     const classes = `policy-chip${active ? " active" : ""}${pending ? " pending" : ""}${locked ? " locked" : ""}`;
-    const clock = pending ? `<span class="policy-clock" aria-hidden="true">${CLOCK_ICON}</span>` : "";
-    const disabled = locked ? ` aria-disabled="true"` : "";
-    return html`<button class="${classes}" data-action="policy" data-category="${group.category}" data-value="${value}" aria-pressed="${active}"${rawHtml(disabled)} ${rawHtml(tooltipAttrs(profile.name, tip))}>${rawHtml(clock)}${profile.name}</button>`;
+    const clockParts = trustedParts({ icon: CLOCK_ICON });
+    const clock = pending ? html`<span class="policy-clock" aria-hidden="true">${clockParts.icon}</span>` : "";
+    const parts = trustedParts({
+        disabled: locked ? ` aria-disabled="true"` : "",
+        tip: tooltipAttrs(profile.name, tip),
+        clock,
+    });
+    return html`<button class="${classes}" data-action="policy" data-category="${group.category}" data-value="${value}" aria-pressed="${active}"${parts.disabled} ${parts.tip}>${parts.clock}${profile.name}</button>`;
 }
 
 /** Pure view builder: all locale and token assembly happens before the DOM write. */
@@ -148,22 +153,24 @@ export function policyView(state: GameState): PanelView {
         const chips = Object.entries(group.options).map(([value, profile]) => (
             chipHtml(group, value, profile, current, transition, player.politicalPower, finished, state.day, texts)
         )).join("");
+        const parts = trustedParts({ live, chips });
         return html`<section class="policy-group${transition ? " switching" : ""}" data-category="${group.category}">
             <div class="policy-group-head">
                 <span class="policy-group-label">${groupLabelText} <b>${label}</b></span>
-                <span class="policy-live" aria-label="${liveLabel}">${rawHtml(live)}</span>
+                <span class="policy-live" aria-label="${liveLabel}">${parts.live}</span>
             </div>
-            <div class="policy-opts">${rawHtml(chips)}</div>
+            <div class="policy-opts">${parts.chips}</div>
         </section>`;
     }).join("");
 
+    const parts = trustedParts({ groups });
     return {
         head: panelHead({
             title: texts.title,
             help: { title: texts.helpTitle, body: texts.help },
             status: gameHtml(game`[[politics:${Math.floor(player.politicalPower)}]]`),
         }),
-        body: html`${rawHtml(groups)}<p class="micro-hint">${texts.hint}</p>`,
+        body: html`${parts.groups}<p class="micro-hint">${texts.hint}</p>`,
     };
 }
 

@@ -1,6 +1,5 @@
 import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
-import { inSameAlliance } from "./access.ts";
 import { isAtWar } from "./diplomacy.ts";
 import { clampResources, resourceChain, resourceRates } from "./economy.ts";
 import { deny, minus, plus } from "./decision.ts";
@@ -29,7 +28,7 @@ export function normalizeTradeDays(days?: number): number {
 }
 
 /** Barter pool: no funds, no manpower, no political power. */
-export const TRADE_RESOURCE_POOL: readonly TradeResource[] = ["industry", "raw", "food", "strategic"];
+export const TRADE_RESOURCE_POOL: readonly TradeResource[] = ["industry", "raw", "food"];
 /** Free aid asks only for barter resources: never funds, manpower or political power. */
 export const TRADE_AID_POOL: readonly TradeResource[] = TRADE_RESOURCE_POOL;
 
@@ -48,7 +47,6 @@ const RESOURCE_WEIGHT: Readonly<Record<TradeResource, number>> = {
     industry: 1.1,
     raw: 0.5,
     food: 0.6,
-    strategic: 1.2,
 };
 
 const RESOURCE_NAME: Readonly<Record<TradeResource, string>> = {
@@ -57,7 +55,6 @@ const RESOURCE_NAME: Readonly<Record<TradeResource, string>> = {
     get industry() { return t("game.resourceVisibility.industry"); },
     get raw() { return t("game.resourceVisibility.raw"); },
     get food() { return t("game.resourceVisibility.food"); },
-    get strategic() { return t("game.resourceVisibility.strategic"); },
 };
 
 interface TendencyTradeRule {
@@ -69,14 +66,10 @@ interface TendencyTradeRule {
 
 const TENDENCY_TRADE: Readonly<Record<AITendencyId, TendencyTradeRule>> = {
     trader: { threshold: 0.85, aidShare: 0.28, get label() { return t("game.trade.tendency.trader"); }, sign: 1 },
-    pacifist: { threshold: 0.95, aidShare: 0.34, get label() { return t("game.trade.tendency.pacifist"); }, sign: 1 },
-    ideologue: { threshold: 1.0, aidShare: 0.26, get label() { return t("game.trade.tendency.ideologue"); }, sign: 1 },
-    defensive: { threshold: 1.05, aidShare: 0.18, get label() { return t("game.trade.tendency.defensive"); }, sign: 0 },
-    opportunist: { threshold: 1.02, aidShare: 0.15, get label() { return t("game.trade.tendency.opportunist"); }, sign: 0 },
-    hegemon: { threshold: 1.15, aidShare: 0.1, get label() { return t("game.trade.tendency.hegemon"); }, sign: -1 },
-    bully: { threshold: 1.2, aidShare: 0.08, get label() { return t("game.trade.tendency.bully"); }, sign: -1 },
-    militarist: { threshold: 1.25, aidShare: 0.06, get label() { return t("game.trade.tendency.militarist"); }, sign: -1 },
-    isolated: { threshold: 1.35, aidShare: 0.03, get label() { return t("game.trade.tendency.isolated"); }, sign: -1 },
+    cooperative: { threshold: 0.92, aidShare: 0.32, get label() { return t("game.trade.tendency.cooperative"); }, sign: 1 },
+    balanced: { threshold: 1.02, aidShare: 0.15, get label() { return t("game.trade.tendency.balanced"); }, sign: 0 },
+    expansionist: { threshold: 1.2, aidShare: 0.08, get label() { return t("game.trade.tendency.expansionist"); }, sign: -1 },
+    steward: { threshold: 1.25, aidShare: 0.08, get label() { return t("game.trade.tendency.steward"); }, sign: -1 },
 };
 
 function living(state: GameState, id: number): boolean {
@@ -99,7 +92,6 @@ function rateOf(state: GameState, nationId: number, resource: TradeResource): nu
         case "industry": return rates.industryNet;
         case "raw": return rates.raw;
         case "food": return rates.food;
-        case "strategic": return rates.strategic;
     }
 }
 
@@ -142,10 +134,6 @@ export function tradeResourcesFor(kind: TradeKind, side: "give" | "receive"): re
         case "mercenary": return side === "give" ? ["funds"] : ["manpower"];
         case "aid": return side === "give" ? [] : TRADE_AID_POOL;
     }
-}
-
-export function tradeTotal(transfers: readonly TradeTransfer[], cadence: TradeCadence): number {
-    return transfers.reduce((sum, transfer) => sum + (transfer.cadence === cadence ? transfer.amount : 0), 0);
 }
 
 function transferTotalByResource(
@@ -264,11 +252,6 @@ function abilityFactors(
     return { factors, solvable, hardReason };
 }
 
-function relationFactor(state: GameState, decider: number, proposer: number) {
-    if (inSameAlliance(state, decider, proposer)) return plus(t("game.trade.relation.ally"));
-    return null;
-}
-
 function tendencyFactor(id: AITendencyId) {
     const rule = TENDENCY_TRADE[id];
     return rule.sign > 0 ? plus(rule.label) : rule.sign < 0 ? minus(rule.label) : null;
@@ -316,7 +299,6 @@ export function decideTrade(
     const profile = tendencyProfileOf(decider.tendency);
     const tendency = tendencyFactor(profile.id);
     const attitude = attitudeFactor(profile);
-    const relation = relationFactor(state, deciderId, proposerId);
     const incoming = offerValue(offer.give, days);
     const outgoing = offerValue(offer.receive, days);
 
@@ -326,7 +308,6 @@ export function decideTrade(
         const factors = [minus(t("game.trade.decision.freeAidNoConsideration"))];
         if (tendency) factors.push(tendency);
         if (attitude.factor) factors.push(attitude.factor);
-        if (relation) factors.push(relation);
         const budget = stockValue(decider) * Math.max(0.02, rule.aidShare + attitude.aidShare);
         const margin = outgoing > 0 ? budget / outgoing - 1 : -1;
         const projection = abilityFactors(state, deciderId, offer.receive, days);
@@ -343,12 +324,10 @@ export function decideTrade(
     const factors = [...ability.factors];
     if (tendency) factors.push(tendency);
     if (attitude.factor) factors.push(attitude.factor);
-    if (relation) factors.push(relation);
     if (!ability.solvable) return { accepts: false, factors, verdict: "refuse" };
 
     const rule = TENDENCY_TRADE[profile.id];
     let threshold = rule.threshold + attitude.threshold;
-    if (relation) threshold -= 0.1;
     if (state.war[deciderId]?.some(Boolean) === true) {
         threshold += 0.08;
         factors.push(minus(t("game.trade.decision.warDemand")));
@@ -543,7 +522,6 @@ export function runAITrade(core: GameCore, nationId: number): void {
     };
     consider("raw", chain.rates.raw, nation.raw);
     consider("food", chain.rates.food, nation.food);
-    consider("strategic", chain.rates.strategic, nation.strategic);
     consider("industry", chain.rates.industryNet, nation.industry);
     if (!needs.length) return;
     needs.sort((a, b) => b.score - a.score || a.resource.localeCompare(b.resource));
@@ -551,11 +529,8 @@ export function runAITrade(core: GameCore, nationId: number): void {
     const partners = state.nations
         .filter((other) => other.alive && other.id !== nationId && !isAtWar(state, nationId, other.id)
             && (other.id !== 0 || state.winner === null))
-        .sort((a, b) => {
-            const aa = inSameAlliance(state, a.id, nationId) ? 1 : 0;
-            const ba = inSameAlliance(state, b.id, nationId) ? 1 : 0;
-            return ba - aa || partnerAvailable(state, b.id, need) - partnerAvailable(state, a.id, need) || a.id - b.id;
-        });
+        .sort((a, b) =>
+            partnerAvailable(state, b.id, need) - partnerAvailable(state, a.id, need) || a.id - b.id);
     const partner = partners.find((other) => partnerAvailable(state, other.id, need) >= 15);
     if (!partner) return;
 

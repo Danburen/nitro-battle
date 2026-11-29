@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GameEngine } from "../game/engine.ts";
-import { createRequestCooldown } from "../game/requests.ts";
 import {
     buildingCount, canBuild, canBuildProvince, constructionPlan, factoryTotals,
     infrastructureLevel, infrastructureOutputMultiplier, infrastructureBuildMultiplier,
@@ -10,20 +9,16 @@ import {
 } from "../game/economy.ts";
 import { enqueueBuild, processConstruction, setFactoryProduction } from "../game/production.ts";
 import { claimProvince } from "../game/conquest.ts";
-import { computeSupply, supplyDistance, supplyLevel, supplyRecoveryFactor } from "../game/supply.ts";
+import { computeSupply, supplyLevel, supplyRecoveryFactor } from "../game/supply.ts";
 import { entryCost } from "../game/rules.ts";
-import {
-    battleForecast, garrisonCapacity, garrisonRecoveryRate, refreshGarrisonCapacity, resolveBattleRound,
-} from "../game/battle.ts";
+import { stabilityProduction } from "../game/stability.ts";
+import { garrisonCapacity, garrisonIncomingMultiplier, garrisonRecoveryRate, refreshGarrisonCapacity } from "../game/battle.ts";
 import { generateWorld } from "../game/generator/index.ts";
-import { spawnArmy } from "../game/armies.ts";
-import { LCGRandom } from "../utils/LCGRandom.ts";
 import { BUILDING_PROFILES, STATE_BUILDING_KINDS, PROVINCE_BUILDING_KINDS } from "../game/types/building.ts";
 import { CONSCRIPTION_POLICIES, DEFAULT_POLICIES } from "../game/types/policy.ts";
-import { UnitKind } from "../game/types/unit.ts";
 import type { BuildingKind } from "../game/types/building.ts";
 import type { GameState } from "../game/types/state.ts";
-import type { Nation, Province, StateRegion } from "../game/types/entities.ts";
+import { lineState } from "./fixture.ts";
 
 function near(actual: number, expected: number, epsilon = 1e-6): void {
     assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} != ${expected}`);
@@ -31,55 +26,7 @@ function near(actual: number, expected: number, epsilon = 1e-6): void {
 
 /** Small deterministic line map; real engine commands, no renderer or DOM. */
 function fixture(sizes = [16, 16], owners = [0, 1]): GameState {
-    const provinces: Province[] = [];
-    const states: StateRegion[] = [];
-    for (let id = 0; id < sizes.length; id++) {
-        const center = provinces.length;
-        const members: number[] = [];
-        for (let j = 0; j < sizes[id]; j++) {
-            const site = provinces.length;
-            members.push(site);
-            provinces.push({
-                site, name: `P${site}`, owner: owners[id], legalOwner: owners[id], isCity: false, isCapital: false,
-                garrison: 20, garrisonMax: 20, income: 4, defense: 1, population: 2,
-                coreNation: owners[id], occupation: 100, buildings: [], deposits: { raw: 0, strategic: 0 }, stateId: id,
-            });
-        }
-        states.push({ id, name: `S${id}`, center, provinces: members, culture: 0,
-            buildings: [], factories: 1, prodFactories: 0, infrastructure: 0 });
-    }
-    const nations: Nation[] = [0, 1].map((id) => ({
-        id, name: `N${id}`, color: "#000000", isPlayer: id === 0,
-        capital: states.find((region) => provinces[region.center].owner === id)?.center ?? 0,
-        alive: true, funds: 10000, industry: 10000, manpower: 10000,
-        raw: 0, food: 0, strategic: 0, politicalPower: 20,
-        policies: { ...DEFAULT_POLICIES },
-    }));
-    const count = provinces.length;
-    const graph = {
-        sites: provinces.map((p) => ({ x: p.site, y: 0, id: p.site })),
-        domain: { width: count + 1, height: 10 },
-        adjacency: provinces.map((p) => [p.site - 1, p.site + 1]
-            .filter((site) => site >= 0 && site < count).map((site) => ({ site }))),
-    } as unknown as GameState["graph"];
-    const terrain = {
-        passable: new Uint8Array(count).fill(1), terrainCost: new Float32Array(count).fill(1),
-        getWeatherDebuff: () => ({ moveSpeed: 1, combatPenalty: 1 }), updateWeather: () => {},
-    } as unknown as GameState["terrain"];
-    return {
-        settings: { seed: 42, mapSize: "small", nationCount: 2 }, graph, terrain, provinces, states, nations,
-        armies: new Map(), armyAt: Array(count).fill(null), battles: [], deployments: [], construction: [],
-        supply: null, supplyDirty: true, day: 1, seasonIndex: 0, selected: null, selectedArmyId: null,
-        redeployArmyId: null, war: [[false, false], [false, false]], warSince: [[-1, -1], [-1, -1]],
-        peaceOffers: [], truce: [[-1, -1], [-1, -1]], peaceCooldown: [-1, -1], log: [], winner: null,
-        claims: [], diplomaticActions: [], wars: [], nextDiplomaticActionId: 1,
-        alliances: [], diplomaticRequests: [], allianceCooldown: [[-1, -1], [-1, -1]],
-        requestCooldown: createRequestCooldown(2),
-        nextAllianceId: 1, nextRequestId: 1,
-        tradeAgreements: [], nextTradeId: 1,
-        nextArmyId: 1, nextRegimentId: 1, nextDeploymentId: 1, nextConstructionId: 1,
-        stats: { battles: 0, captures: 0, recruited: 0, losses: 0 },
-    };
+    return lineState({ sizes, owners });
 }
 
 function engine(state = fixture()): GameEngine {
@@ -130,30 +77,31 @@ test("L0/L8 coefficients, center ownership, target movement cost", () => {
 test("center-based resource yields, repeated farms and admin threshold without occupation bonus", () => {
     const state = fixture();
     const region = state.states[0];
-    const fundsPolicy = CONSCRIPTION_POLICIES[DEFAULT_POLICIES.conscription].fundsMult;
+    const economyFactor = stabilityProduction(state.nations[0]);
+    const fundsPolicy = CONSCRIPTION_POLICIES[DEFAULT_POLICIES.conscription].fundsMult * economyFactor;
     const base = resourceRates(state, 0);
     region.prodFactories = 1;
     let rates = resourceRates(state, 0);
     near(rates.fundsGross - base.fundsGross, 1.6 * fundsPolicy);
-    near(rates.industry - base.industry, 1.6);
+    near(rates.industry - base.industry, 1.6 * economyFactor);
     region.infrastructure = 8;
     rates = resourceRates(state, 0);
-    near(rates.industry - base.industry, 2.4);
+    near(rates.industry - base.industry, 2.4 * economyFactor);
     near(rates.fundsGross - base.fundsGross, 2.4 * fundsPolicy);
     region.buildings.push("farm", "farm", "admin");
     const built = resourceRates(state, 0);
     near(built.manpower - rates.manpower, 0);
     near(built.fundsGross - rates.fundsGross, 4 * fundsPolicy);
-    assert.equal(built.politicalPower, 3);
+    assert.equal(built.politicalPower, 2.55);
     state.provinces[0].coreNation = 1;
     state.provinces[0].occupation = 49;
-    assert.equal(resourceRates(state, 0).politicalPower, 2);
+    assert.equal(resourceRates(state, 0).politicalPower, 1.7);
     assert.equal(occupationGrowth(state, state.provinces[0], 0), 4);
     state.provinces[0].occupation = 50;
-    assert.equal(resourceRates(state, 0).politicalPower, 3);
+    assert.equal(resourceRates(state, 0).politicalPower, 2.55);
     state.provinces[0].coreNation = 0;
     state.provinces[0].occupation = 0;
-    assert.equal(resourceRates(state, 0).politicalPower, 3);
+    assert.equal(resourceRates(state, 0).politicalPower, 2.55);
     assert.equal(buildingCount(region, "farm"), 2);
 });
 
@@ -414,10 +362,10 @@ test("capture transfers center outputs/roads, leaves local buildings, refunds in
     near(state.nations[0].industry - before.industry, 27.5);
     assert.deepEqual(state.states[0].buildings, ["farm", "admin"]);
     assert.equal(resourceRates(state, 0).industry, 0);
-    near(resourceRates(state, 1).industry, 2.4 * 0.25);
-    assert.equal(resourceRates(state, 1).politicalPower, 2);
+    near(resourceRates(state, 1).industry, 2.914);
+    assert.equal(resourceRates(state, 1).politicalPower, 1.7);
     state.provinces[0].occupation = 50;
-    assert.equal(resourceRates(state, 1).politicalPower, 3);
+    assert.equal(resourceRates(state, 1).politicalPower, 2.55);
     assert.ok(state.supplyDirty);
 });
 
@@ -426,20 +374,19 @@ test("supply center terrain-radius falloff, additive bonuses and 100% cap", () =
     state.provinces[0].buildings.push("supply");
     let supply = computeSupply(state);
     near(supply.level[0], 1);
-    near(supply.level[4], 0.55);
-    near(supply.level[8], 0);
-    assert.equal(supply.distance[8], 1);
-    assert.equal(supply.distance[9], 2);
+    near(supply.level[4], 0.764286);
+    near(supply.level[8], 0.428571);
+    near(supply.distance[8], 0.571429);
+    near(supply.distance[9], 0.642857);
     state.states[0].infrastructure = 8;
     supply = computeSupply(state);
     near(supply.level[0], 1);
-    near(supply.level[4], 0.75);
+    near(supply.level[4], 0.964286);
     assert.equal(supplyRecoveryFactor(state, 0), 1);
     near(supplyLevel(state, 0), 1);
     state.terrain.terrainCost[1] = 3;
     state.supplyDirty = true;
-    near(supplyLevel(state, 4), 0.475);
-    near(supplyDistance(state, 4), 0.75);
+    near(supplyLevel(state, 4), 0.796429);
 });
 
 test("overlapping supply centers use max, including city-supplied base", () => {
@@ -465,9 +412,13 @@ test("supply never crosses enemy/water, occupied source threshold and core overr
     state.provinces[0].buildings.push("supply");
     state.provinces[0].coreNation = 1;
     state.provinces[0].occupation = 49;
-    assert.deepEqual(computeSupply(state).sources, []);
+    const occupied = computeSupply(state);
+    assert.deepEqual(occupied.sources, [0]);
+    near(occupied.level[1], 0.884326);
     state.provinces[0].occupation = 50;
-    assert.deepEqual(computeSupply(state).sources, [0]);
+    const integrated = computeSupply(state);
+    assert.deepEqual(integrated.sources, [0]);
+    near(integrated.level[1], 0.973214);
     state.provinces[0].occupation = 0;
     state.provinces[0].coreNation = 0;
     near(computeSupply(state).level[0], 1);
@@ -479,11 +430,11 @@ test("daily occupation and terrain/weather refresh activates newly integrated su
     state.provinces[0].coreNation = 1;
     state.provinces[0].occupation = 49;
     state.provinces[0].buildings.push("supply");
-    near(supplyLevel(state, 1), 0);
+    near(supplyLevel(state, 1), 0.884326);
     state.terrain.updateWeather = () => { state.terrain.terrainCost[1] = 2; };
     core.endTurn();
     assert.equal(state.provinces[0].occupation, 53);
-    near(supplyLevel(state, 1), 0.825);
+    near(supplyLevel(state, 1), 0.854371);
     assert.equal(state.supplyDirty, false);
 });
 
@@ -502,7 +453,7 @@ test("near short-range city cannot suppress farther capital traversal", () => {
     near(computeSupply(state).level[5], 0.5);
 });
 
-test("fort local capacity/recovery, accurate forecast and incoming garrison damage", () => {
+test("fort raises only local garrison capacity and recovery, never terrain defence", () => {
     const core = engine();
     const state = core.state;
     const province = state.provinces[16];
@@ -518,22 +469,11 @@ test("fort local capacity/recovery, accurate forecast and incoming garrison dama
     assert.equal(province.garrison, Math.ceil(province.garrisonMax * garrisonRecoveryRate(province) * supplyRecoveryFactor(state, province.site)));
     const plainProvince = state.provinces[17];
     assert.equal(plainProvince.garrison, Math.ceil(plainProvince.garrisonMax * garrisonRecoveryRate(plainProvince) * supplyRecoveryFactor(state, plainProvince.site)));
-    const attacker = spawnArmy(state, 0, 15, Array(8).fill(UnitKind.INFANTRY), 100);
-    const defender = spawnArmy(state, 1, 16, [UnitKind.INFANTRY], 100);
-    province.garrison = 20;
-    const fort = battleForecast(state, attacker, 16);
+    near(garrisonIncomingMultiplier(province), 0.8);
+    near(garrisonIncomingMultiplier(plainProvince), 1);
     province.buildings.length = 0;
-    const plain = battleForecast(state, attacker, 16);
-    near(fort.garrisonPower, plain.garrisonPower * 1.25);
-    near(fort.defenderArmyPower, plain.defenderArmyPower);
-    near(fort.defensePower - plain.defensePower, plain.garrisonPower * 0.25 * province.defense);
-    near(fort.garrisonIncomingMultiplier, 0.8);
-    province.buildings.push("fort");
-    const forecast = battleForecast(state, attacker, 16);
-    const share = forecast.garrisonPower / (forecast.garrisonPower + forecast.defenderArmyPower);
-    const rand = { nextFloat: () => 0.5 } as LCGRandom;
-    const round = resolveBattleRound(state, { province: 16, attackerId: attacker.id, defenderId: defender.id, rounds: 0 }, rand);
-    assert.equal(round.garrisonBefore - round.garrisonAfter, Math.round(forecast.attackPower * 0.5 * share * 0.8));
+    refreshGarrisonCapacity(state, province);
+    assert.equal(province.garrisonMax, before);
 });
 
 test("ETA event simulation handles billion-turn horizons without per-turn loops", () => {

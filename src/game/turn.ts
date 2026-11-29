@@ -4,19 +4,20 @@ import type { AIAction } from "./ai/index.ts";
 import { garrisonRecoveryRate } from "./battle.ts";
 import { recruitRegiment, resolveProvinceClashes } from "./provinceArmy.ts";
 import { advanceDiplomacy, runAIDiplomacy, tickDiplomaticUpkeep } from "./diplomacy.ts";
-import { runAIAlliances, tickAlliances } from "./alliance.ts";
+import { runAIDefensePacts, tickDefensePacts } from "./defensePact.ts";
 import { expireDiplomaticRequests } from "./requestHandlers.ts";
 import { runAITrade, tickTradeAgreements } from "./trade.ts";
 import { resolveWarOutcomes } from "./settlement.ts";
+import { checkVictory } from "./conquest.ts";
 import { resolvePlayerProposals } from "./proposals.ts";
 import { clampResources, occupationGrowth, resourceChain } from "./economy.ts";
 import type { ResourceChain } from "./economy.ts";
 import { advancePolicySwitches, tickPolicyUpkeep } from "./policy.ts";
-import { enqueueBuild, enqueueProvinceBuild, processConstruction, processDeployments, reinforceArmy, setFactoryProduction } from "./production.ts";
+import { enqueueBuild, enqueueProvinceBuild, processConstruction, reinforceArmy, setFactoryProduction } from "./production.ts";
 import { computeSupply, supplyLevel, supplyRecoveryFactor } from "./supply.ts";
 import { DAYS_PER_SEASON, NEUTRAL, SEASONS } from "./types/world.ts";
 import { ORG_MAX, ORG_REGEN, REINFORCE_MIN_SUPPLY, UNPAID_UPKEEP_ORG_PENALTY } from "./types/organization.ts";
-import { POPULATION_MAX, POPULATION_MIN, STABILITY_DRIFT, STRATEGIC_SHORTAGE_ORG_PENALTY } from "./types/economy.ts";
+import { POPULATION_MAX, POPULATION_MIN, STABILITY_DRIFT } from "./types/economy.ts";
 import { shiftStability } from "./stability.ts";
 
 export function endTurn(core: GameCore): void {
@@ -25,7 +26,7 @@ export function endTurn(core: GameCore): void {
     for (const controller of core.controllers) {
         const nation = core.state.nations[controller.nationId];
         if (!nation.alive) continue;
-        runAIAlliances(core, controller.nationId);
+        runAIDefensePacts(core, controller.nationId);
         runAITrade(core, controller.nationId);
         runAIDiplomacy(core, controller.nationId);
         if (core.state.winner !== null) return;
@@ -39,6 +40,7 @@ export function endTurn(core: GameCore): void {
     resolveWarOutcomes(core);
     if (core.state.winner === null) advanceDay(core);
     resolveWarOutcomes(core);
+    if (core.state.winner === null) checkVictory(core);
     core.emit({ type: "state" });
 }
 
@@ -120,7 +122,6 @@ function advanceDay(core: GameCore): void {
         nation.politicalPower += rates.politicalPower;
         nation.raw += rates.raw;
         nation.food += rates.food;
-        nation.strategic += rates.strategic;
         clampResources(nation, rates);
 
         if (nation.stability !== undefined) {
@@ -133,19 +134,15 @@ function advanceDay(core: GameCore): void {
             const province = state.provinces[site];
             province.population = Math.min(POPULATION_MAX, Math.max(POPULATION_MIN, province.population + growth));
         }
-        if (chain.strategic.shortage) {
-            for (const army of state.armies.values()) {
-                if (army.nation === nation.id) army.org = Math.max(0, army.org - STRATEGIC_SHORTAGE_ORG_PENALTY);
-            }
-            core.log(t("game.turn.strategicShortage", { nation: core.nationChip(nation.id) }), "econ", nation.id);
-        } else if (chain.food.shortage) {
+        if (chain.food.shortage) {
             core.log(t("game.turn.foodShortage", { nation: core.nationChip(nation.id) }), "econ", nation.id);
-        } else if (chain.raw.shortage) {
+        }
+        if (chain.raw.shortage) {
             core.log(t("game.turn.rawShortage", { nation: core.nationChip(nation.id) }), "econ", nation.id);
         }
     }
     tickTradeAgreements(core);
-    tickAlliances(core);
+    tickDefensePacts(core);
     expireDiplomaticRequests(core);
     tickDiplomaticUpkeep(core);
     tickPolicyUpkeep(core);
@@ -171,5 +168,4 @@ function advanceDay(core: GameCore): void {
         }
     }
 
-    processDeployments(core);
 }

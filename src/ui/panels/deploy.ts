@@ -1,21 +1,18 @@
 import type { GameEngine } from "../../game/engine.ts";
 import type { GameState } from "../../game/types/state.ts";
-import type { ProvinceStance } from "../../game/types/entities.ts";
 import type { UnitKind } from "../../game/types/unit.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import { canTrain } from "../../game/economy.ts";
 import { armyAt, regimentHp } from "../../game/rules.ts";
-import { armyUnitCap, nationUnitCount, provinceComposition } from "../../game/provinceArmy.ts";
+import { armyUnitCap, nationUnitCount, provinceComposition, PROVINCE_STANCES } from "../../game/provinceArmy.ts";
 import { ORG_MAX } from "../../game/types/organization.ts";
 import { MAX_HP, REGIMENT_CAP, UNIT_KINDS, UNIT_PROFILES } from "../../game/types/unit.ts";
 import { t } from "../../i18n/index.ts";
-import { escapeGameText, game, html, rawHtml } from "../text.ts";
+import { escapeGameText, game, html } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
-import { gameHtml, scopedTexts } from "../view.ts";
-
-const STANCES: readonly ProvinceStance[] = ["auto", "defend", "attack"];
+import { gameHtml, scopedTexts, trustedParts } from "../view.ts";
 
 function deployTexts() {
     const base = scopedTexts("panels.deploy.", {
@@ -65,15 +62,18 @@ function unitButton(state: GameState, kind: UnitKind, color: string, atCap: bool
     const costParts = [game`[[funds:${up.cost}]]`];
     if (up.industryCost > 0) costParts.push(game`[[industry:${up.industryCost}]]`);
     const upkeepParts = [game`[[funds:${up.upkeep}]]`, game`[[food:${up.foodUpkeep}]]`];
-    if (up.strategicUpkeep > 0) upkeepParts.push(game`[[strategic:${up.strategicUpkeep}]]`);
     if (up.industryUpkeep > 0) upkeepParts.push(game`[[industry:${up.industryUpkeep}]]`);
     const detail = `${up.desc}\n\n${texts.unitDetail({
         cost: costParts.join(" · "), upkeep: upkeepParts.join(" · "), atk: up.atk, def: up.def,
     })}${atCap ? `\n\n${texts.atCap}` : affordable ? "" : `\n\n${texts.noFunds}`}`;
-    return html`<button class="deploy-kind" draggable="true" data-drag-kind="${kind}" style="--nc:${color}" ${rawHtml(tooltipAttrs(escapeGameText(up.name), detail))}>
+    const parts = trustedParts({
+        tip: tooltipAttrs(escapeGameText(up.name), detail),
+        cost: gameHtml(game`[[funds:${up.cost}]]`),
+    });
+    return html`<button class="deploy-kind" draggable="true" data-drag-kind="${kind}" style="--nc:${color}" ${parts.tip}>
         <span class="unit-glyph small" style="--pc:${color}">${up.glyph}</span>
         <span class="deploy-kind-name">${up.name}</span>
-        <span class="deploy-kind-count">${rawHtml(gameHtml(game`[[funds:${up.cost}]]`))}</span>
+        <span class="deploy-kind-count">${parts.cost}</span>
     </button>`;
 }
 
@@ -93,14 +93,17 @@ export function deployView(state: GameState): PanelView {
     const color = nationDisplayColor(state, 0);
     const atCap = nationUnitCount(state, 0) >= armyUnitCap(state, 0);
     const trainRows = UNIT_KINDS.map((kind) => unitButton(state, kind, color, atCap, text)).join("");
-    const funds = rawHtml(gameHtml(game`[[funds:${Math.floor(player.funds)}]]`));
+    const parts = trustedParts({
+        funds: gameHtml(game`[[funds:${Math.floor(player.funds)}]]`),
+        rows: trainRows,
+    });
 
     return {
         head,
         body: html`<div class="deploy-section">
             <div class="deploy-pane province-palette">
-                <div class="deploy-pane-head"><span>${text.unitTypes}</span><span>${funds}</span></div>
-                <div class="deploy-pane-body">${rawHtml(trainRows)}</div>
+                <div class="deploy-pane-head"><span>${text.unitTypes}</span><span>${parts.funds}</span></div>
+                <div class="deploy-pane-body">${parts.rows}</div>
             </div>
             <p class="micro-hint">${text.hint}</p>
         </div>`,
@@ -120,36 +123,42 @@ function armyEditView(state: GameState): PanelView {
     const hasArmy = !!army && army.regiments.length > 0;
     const composition = hasArmy && site !== null ? provinceComposition(state, site) : [];
     const stance = province?.stance ?? "auto";
-    const nextStance = STANCES[(STANCES.indexOf(stance) + 1) % STANCES.length] ?? "auto";
+    const nextStance = PROVINCE_STANCES[(PROVINCE_STANCES.indexOf(stance) + 1) % PROVINCE_STANCES.length] ?? "auto";
     const stanceLabel = stance === "auto" ? text.stanceAuto : stance === "defend" ? text.stanceDefend : text.stanceAttack;
     const stanceTip = stance === "auto" ? text.stanceAutoTip : stance === "defend" ? text.stanceDefendTip : text.stanceAttackTip;
     const rows = composition.map((entry) => {
         const profile = UNIT_PROFILES[entry.kind];
+        const removeParts = trustedParts({ tip: tooltipAttrs(text.removeOne, text.removeOneTip) });
         const remove = editable
-            ? html`<button type="button" class="arm-edit-remove" data-action="disband-regiment" data-kind="${entry.kind}" ${rawHtml(tooltipAttrs(text.removeOne, text.removeOneTip))}>-</button>`
+            ? html`<button type="button" class="arm-edit-remove" data-action="disband-regiment" data-kind="${entry.kind}" ${removeParts.tip}>-</button>`
             : "";
+        const parts = trustedParts({
+            tip: tooltipAttrs(profile.name, text.compositionCount(profile.name, entry.count)),
+            remove,
+        });
         return html`<div class="arm-edit-row">
-            <span class="unit-glyph small" style="--pc:${color}" ${rawHtml(tooltipAttrs(profile.name, text.compositionCount(profile.name, entry.count)))}>${profile.glyph}</span>
+            <span class="unit-glyph small" style="--pc:${color}" ${parts.tip}>${profile.glyph}</span>
             <span class="arm-edit-count">×${entry.count}</span>
-            ${rawHtml(remove)}
+            ${parts.remove}
         </div>`;
     }).join("");
+    const stanceTipParts = trustedParts({ tip: tooltipAttrs(text.stance, stanceTip) });
     const stanceControl = editable
-        ? html`<span class="arm-edit-stance-group"><span class="arm-edit-stance-label">${text.stanceColon}</span><button type="button" class="arm-edit-stance" data-action="province-stance" data-stance="${nextStance}" data-focus-key="army-stance" ${rawHtml(tooltipAttrs(text.stance, stanceTip))}>( ${stanceLabel} )</button></span>`
+        ? html`<span class="arm-edit-stance-group"><span class="arm-edit-stance-label">${text.stanceColon}</span><button type="button" class="arm-edit-stance" data-action="province-stance" data-stance="${nextStance}" data-focus-key="army-stance" ${stanceTipParts.tip}>( ${stanceLabel} )</button></span>`
         : "";
-    const head = panelHead({
-        title: text.armyGroup,
-        extras: html`<span class="arm-edit-province" style="--nc:${color}">${province?.name ?? text.noTarget}</span>
-            <button type="button" class="arm-edit-close" data-action="selection-clear" ${rawHtml(tooltipAttrs(text.closeSelection, ""))}>×</button>`,
-    });
+    const closeParts = trustedParts({ tip: tooltipAttrs(text.closeSelection, "") });
+    const extras = html`<span class="arm-edit-province" style="--nc:${color}">${province?.name ?? text.noTarget}</span>
+        <button type="button" class="arm-edit-close" data-action="selection-clear" ${closeParts.tip}>×</button>`;
+    const head = panelHead({ title: text.armyGroup, extras });
     const hp = hasArmy && army ? regimentHp(army) : 0;
     const hpMax = hasArmy && army ? army.regiments.length * MAX_HP : 0;
     const org = hasArmy && army ? Math.round(army.org) : 0;
     const garrison = province?.garrison ?? 0;
     const garrisonMax = province?.garrisonMax ?? 0;
     const garrisonPercent = garrisonMax > 0 ? Math.max(0, Math.min(100, Math.round((garrison / garrisonMax) * 100))) : 0;
+    const detailParts = trustedParts({ rows });
     const detail = hasArmy
-        ? html`<div class="arm-edit-grid">${rawHtml(rows)}</div>
+        ? html`<div class="arm-edit-grid">${detailParts.rows}</div>
             <dl class="arm-edit-stats">
                 <div><dt>${text.orgLabel}</dt><dd>${org}/${ORG_MAX}</dd></div>
                 <div><dt>${text.hpLabel}</dt><dd>${hp}/${hpMax}</dd></div>
@@ -162,14 +171,15 @@ function armyEditView(state: GameState): PanelView {
                 <div><dt>${text.fieldCap}</dt><dd>0/${REGIMENT_CAP}</dd></div>
             </dl>
         </div>`;
+    const parts = trustedParts({ stance: stanceControl, detail });
     return {
         head,
         body: html`<div class="arm-edit-army">
             <div class="arm-edit-army-head">
                 <strong class="arm-edit-name">${hasArmy && army ? army.name : text.armyFallback}</strong>
-                ${rawHtml(stanceControl)}
+                ${parts.stance}
             </div>
-            ${rawHtml(detail)}
+            ${parts.detail}
         </div>`,
     };
 }

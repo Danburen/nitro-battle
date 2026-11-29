@@ -101,12 +101,11 @@ export function drawResourceMarkers(
     const { graph, terrain, provinces } = state;
     if (!terrain.passable[site]) return;
     const province = provinces[site];
-    const { raw, strategic } = province.deposits;
+    const { raw } = province.deposits;
     const { farmFood } = provinceResourceOutput(state, province);
-    if (raw === 0 && strategic === 0 && farmFood <= 0) return;
+    if (raw === 0 && farmFood <= 0) return;
     const rows: { icon: string; color: string; text: string }[] = [];
     if (raw > 0) rows.push({ icon: "raw", color: RESOURCE_MAP_COLORS.raw, text: `×${raw}` });
-    if (strategic > 0) rows.push({ icon: "strategic", color: RESOURCE_MAP_COLORS.strategic, text: `×${strategic}` });
     if (farmFood > 0) {
         rows.push({ icon: "food", color: RESOURCE_MAP_COLORS.food, text: `×${Math.round(farmFood * 10) / 10}` });
     }

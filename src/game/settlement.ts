@@ -67,9 +67,6 @@ function retireLandlessNations(core: GameCore): void {
         for (const army of [...state.armies.values()]) {
             if (army.nation === nation.id) core.removeArmy(army, false);
         }
-        for (let i = state.deployments.length - 1; i >= 0; i--) {
-            if (state.deployments[i].nation === nation.id) state.deployments.splice(i, 1);
-        }
         for (let i = state.construction.length - 1; i >= 0; i--) {
             if (state.construction[i].nation === nation.id) state.construction.splice(i, 1);
         }

@@ -30,10 +30,9 @@ export interface Nation {
     funds: number;
     manpower: number;
     industry: number;
-    /** Management-chain stocks; deposit output feeds these from step 2 onward. */
+    /** Management-chain stocks. */
     raw: number;
     food: number;
-    strategic: number;
     politicalPower: number;
     /** 0–100 national stability; omitted by fixtures, which then skip stability effects. */
     stability?: number;
@@ -46,7 +45,6 @@ export interface Nation {
 /** 0 = no deposit; 1–3 = mine richness used by the production chain. */
 export interface ProvinceDeposits {
     raw: number;
-    strategic: number;
 }
 
 /** Provincial army posture: auto attacks when stronger, defend never starts a fight. */

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GameEngine } from "../game/engine.ts";
-import { createRequestCooldown } from "../game/requests.ts";
 import {
     advancePolicySwitches,
     cancelPolicySwitch,
@@ -16,7 +15,7 @@ import {
     CONSCRIPTION_POLICIES, DEFAULT_POLICIES, POLICY_SWITCH_COST, POLICY_SWITCH_DAYS, POLICY_SWITCH_UPKEEP,
 } from "../game/types/policy.ts";
 import type { GameState } from "../game/types/state.ts";
-import type { Nation, Province, StateRegion } from "../game/types/entities.ts";
+import { lineState } from "./fixture.ts";
 
 function near(actual: number, expected: number, epsilon = 1e-6): void {
     assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} != ${expected}`);
@@ -24,53 +23,10 @@ function near(actual: number, expected: number, epsilon = 1e-6): void {
 
 /** Two-nation line map; the policy module only needs state, log and emit. */
 function fixture(politicalPower = 20): GameState {
-    const provinces: Province[] = [];
-    const states: StateRegion[] = [];
-    for (const owner of [0, 1]) {
-        const members: number[] = [];
-        for (let i = 0; i < 2; i++) {
-            const site = provinces.length;
-            members.push(site);
-            provinces.push({
-                site, name: `P${site}`, owner, legalOwner: owner, isCity: false, isCapital: false,
-                garrison: 10, garrisonMax: 10, income: 4, defense: 1, population: 2,
-                coreNation: owner, occupation: 100, buildings: [], deposits: { raw: 0, strategic: 0 }, stateId: owner,
-            });
-        }
-        states.push({ id: owner, name: `S${owner}`, center: members[0], provinces: members, culture: 0,
-            buildings: [], factories: 0, prodFactories: 0, infrastructure: 0 });
-    }
-    const nations: Nation[] = [0, 1].map((id) => ({
-        id, name: `N${id}`, color: "#000000", isPlayer: id === 0, capital: states[id].center,
-        alive: true, funds: 1000, industry: 100, manpower: 1000,
-        raw: 0, food: 0, strategic: 0, politicalPower,
-        policies: { ...DEFAULT_POLICIES }, policyTransitions: {},
-    }));
-    const count = provinces.length;
-    const graph = {
-        sites: provinces.map((p) => ({ x: p.site, y: 0, id: p.site })),
-        domain: { width: count + 1, height: 10 },
-        adjacency: provinces.map((p) => [p.site - 1, p.site + 1]
-            .filter((site) => site >= 0 && site < count).map((site) => ({ site }))),
-    } as unknown as GameState["graph"];
-    const terrain = {
-        passable: new Uint8Array(count).fill(1), terrainCost: new Float32Array(count).fill(1),
-        getWeatherDebuff: () => ({ moveSpeed: 1, combatPenalty: 1 }), updateWeather: () => {},
-    } as unknown as GameState["terrain"];
-    return {
-        settings: { seed: 7, mapSize: "small", nationCount: 2 }, graph, terrain, provinces, states, nations,
-        armies: new Map(), armyAt: Array(count).fill(null), battles: [], deployments: [], construction: [],
-        supply: null, supplyDirty: true, day: 1, seasonIndex: 0, selected: null, selectedArmyId: null,
-        redeployArmyId: null, war: [[false, false], [false, false]], warSince: [[-1, -1], [-1, -1]],
-        peaceOffers: [], truce: [[-1, -1], [-1, -1]], peaceCooldown: [-1, -1], log: [], winner: null,
-        claims: [], diplomaticActions: [], wars: [], nextDiplomaticActionId: 1,
-        alliances: [], diplomaticRequests: [], allianceCooldown: [[-1, -1], [-1, -1]],
-        requestCooldown: createRequestCooldown(2),
-        nextAllianceId: 1, nextRequestId: 1,
-        tradeAgreements: [], nextTradeId: 1,
-        nextArmyId: 1, nextRegimentId: 1, nextDeploymentId: 1, nextConstructionId: 1,
-        stats: { battles: 0, captures: 0, recruited: 0, losses: 0 },
-    };
+    return lineState({
+        sizes: [2, 2], owners: [0, 1], seed: 7, garrison: 10,
+        funds: 1000, industry: 100, manpower: 1000, politicalPower,
+    });
 }
 
 function engine(politicalPower = 20): GameEngine {

@@ -1,4 +1,5 @@
-import { setGameHtml, setGameText } from "../ui/text.ts";
+import { html, setGameText } from "../ui/text.ts";
+import { renderUiView } from "../ui/view.ts";
 import type { DebugBridge } from "./types.ts";
 
 const LOG_CAP = 300;
@@ -8,13 +9,15 @@ export function mountTerminal(bridge: DebugBridge, open = false): () => void {
     const root = document.createElement("div");
     root.id = "debug-terminal";
     root.className = open ? "" : "hidden";
-    setGameHtml(root, `
-        <div class="debug-term-head"><b>调试终端</b><span>\` 开关 · ↑↓ 历史 · Esc 收起</span></div>
-        <div class="debug-term-log" aria-live="polite"></div>
-        <form class="debug-term-form" autocomplete="off">
-            <span aria-hidden="true">›</span>
-            <input type="text" placeholder="输入 help 查看命令" spellcheck="false" aria-label="调试命令" />
-        </form>`);
+    renderUiView(root, {
+        html: html`
+            <div class="debug-term-head"><b>调试终端</b><span>\` 开关 · ↑↓ 历史 · Esc 收起</span></div>
+            <div class="debug-term-log" aria-live="polite"></div>
+            <form class="debug-term-form" autocomplete="off">
+                <span aria-hidden="true">›</span>
+                <input type="text" placeholder="输入 help 查看命令" spellcheck="false" aria-label="调试命令" />
+            </form>`,
+    });
     document.body.appendChild(root);
 
     const log = root.querySelector<HTMLElement>(".debug-term-log");

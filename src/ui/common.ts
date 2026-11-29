@@ -1,6 +1,5 @@
 import { Biome } from "../game/terrain/biome.ts";
 import { NEUTRAL, NEUTRAL_COLOR } from "../game/types/world.ts";
-import { ORG_MAX } from "../game/types/organization.ts";
 import type { GameState } from "../game/types/state.ts";
 import { nationDisplayColor } from "../game/access.ts";
 import { isAtWar } from "../game/diplomacy.ts";
@@ -36,10 +35,3 @@ export function garrisonRelation(state: GameState, owner: number): RelationTone 
     return isAtWar(state, 0, owner) ? "hostile" : "neutral";
 }
 
-export function orgClass(org: number): string {
-    return org <= 30 ? "low" : org <= 60 ? "mid" : "";
-}
-
-export function orgPct(org: number): number {
-    return Math.max(0, Math.min(100, (org / ORG_MAX) * 100));
-}

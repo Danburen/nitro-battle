@@ -3,8 +3,9 @@ import type { DiplomaticDecision } from "../game/types/decision.ts";
 import type { ResourceVisibility, ResourceVisibilityMode } from "../game/resourceVisibility.ts";
 import { t } from "../i18n/index.ts";
 import type { MessageKey } from "../i18n/index.ts";
-import { escapeHtml, iconMaskStyle, gameText, signedCompact, TEXT_TERMS, game, html, rawHtml, termLabel } from "./text.ts";
+import { escapeHtml, iconMaskStyle, gameText, signedCompact, TEXT_TERMS, game, html, termLabel } from "./text.ts";
 import { rawTooltipAttrs, tooltipAttrs } from "./tooltip.ts";
+import { resolveTexts, trustedParts } from "./view.ts";
 
 export const TRADE_KIND_LABEL: Readonly<Record<TradeKind, string>> = {
     get exchange() { return t("ui.trade.kind.exchange"); },
@@ -30,13 +31,16 @@ export interface TradeStockContext {
 /** Shared resource glyph so token colour and icon always travel together. */
 export function tradeResourceIcon(resource: TradeResource | "politics"): string {
     const icon = TEXT_TERMS[resource].icon;
-    return icon ? `<span class="resource-icon" aria-hidden="true" ${iconMaskStyle(icon)}></span>` : "";
+    if (!icon) return "";
+    const parts = trustedParts({ style: iconMaskStyle(icon) });
+    return html`<span class="resource-icon" aria-hidden="true" ${parts.style}></span>`;
 }
 
 /** Trade-resource label with the same colour and external icon used everywhere else. */
 export function tradeResourceLabel(resource: TradeResource): string {
     const term = TEXT_TERMS[resource];
-    return `<span class="game-text game-text--${term.tone}">${escapeHtml(termLabel(resource))}</span>${tradeResourceIcon(resource)}`;
+    const parts = trustedParts({ icon: tradeResourceIcon(resource) });
+    return html`<span class="game-text game-text--${term.tone}">${termLabel(resource)}</span>${parts.icon}`;
 }
 
 /** Qualitative intel as a coloured text token, with no extra resource icon. */
@@ -58,15 +62,16 @@ export function cadenceToken(cadence: TradeCadence): string {
 export function stockContextHtml(resource: TradeResource, stock: TradeStockContext): string {
     const { visibility } = stock;
     const label = t(VISIBILITY_LABEL_KEY[visibility.mode]);
-    const tip = tooltipAttrs(t("ui.trade.intel", { label }), visibility.reason);
+    const text = resolveTexts({
+        intel: ["ui.trade.intel", { label }],
+        stock: ["ui.trade.stock", { resource, value: stock.value, net: signedCompact(stock.net) }],
+    });
+    const tip = tooltipAttrs(text.intel, visibility.reason);
+    const parts = trustedParts({ tip, token: visibilityToken(visibility.mode) });
     if (visibility.mode !== "exact") {
-        return html`<span class="trade-row-stock trade-vis trade-vis--${visibility.mode}" ${rawHtml(tip)}>${rawHtml(visibilityToken(visibility.mode))}</span>`;
+        return html`<span class="trade-row-stock trade-vis trade-vis--${visibility.mode}" ${parts.tip}>${parts.token}</span>`;
     }
-    return html`<span class="trade-row-stock" ${rawHtml(tip)}>${t("ui.trade.stock", {
-        resource,
-        value: stock.value,
-        net: signedCompact(stock.net),
-    })}</span>`;
+    return html`<span class="trade-row-stock" ${parts.tip}>${text.stock}</span>`;
 }
 
 /** One transfer as a coloured token plus its cadence and visible stock context. */
@@ -75,10 +80,11 @@ export function transferRow(
 ): string {
     const amount = direction === "out" ? -transfer.amount : transfer.amount;
     const stockText = stock ? stockContextHtml(transfer.resource, stock) : "";
+    const parts = trustedParts({ stock: stockText });
     return html`<span class="trade-transfer">
         <span class="trade-transfer-token">${game`[[${transfer.resource}:${amount}]]`}</span>
         <span class="trade-cadence">${cadenceToken(transfer.cadence)}</span>
-        ${rawHtml(stockText)}
+        ${parts.stock}
     </span>`;
 }
 
@@ -98,7 +104,8 @@ export function resourceNames(resources: readonly TradeResource[]): string {
 /** Native options cannot embed SVG; tint the label and prefix a token glyph. */
 export function tradeResourceOption(resource: TradeResource): string {
     const term = TEXT_TERMS[resource];
-    return html`<option value="${resource}" style="color:var(--resource-${term.tone})">◆ ${t(`terms.${resource}` as MessageKey)}</option>`;
+    const label = termLabel(resource);
+    return html`<option value="${resource}" style="color:var(--resource-${term.tone})">◆ ${label}</option>`;
 }
 
 /** Hover text after a rejection: the turn icon is supplied by the game-text token. */
@@ -108,24 +115,25 @@ export function proposalCooldownTip(days: number): string {
 
 /** Coloured willingness line used by trade tooltips; wording follows the verdict. */
 export function willingnessHtml(decision: DiplomaticDecision): string {
-    if (decision.accepts) {
-        const key = decision.verdict === "sure" ? "ui.trade.willingness.sure" : "ui.trade.willingness.maybe";
-        return html`<div class="tip-verdict game-text--pos">${t(key)}</div>`;
-    }
-    return html`<div class="tip-verdict game-text--neg">${t("ui.trade.willingness.no")}</div>`;
+    const text = decision.accepts
+        ? resolveTexts({ verdict: [decision.verdict === "sure" ? "ui.trade.willingness.sure" : "ui.trade.willingness.maybe"] })
+        : resolveTexts({ verdict: ["ui.trade.willingness.no"] });
+    const tone = decision.accepts ? "game-text--pos" : "game-text--neg";
+    return html`<div class="tip-verdict ${tone}">${text.verdict}</div>`;
 }
 
 /** Rich trade tooltip: relationship, tendency and the willingness hint share one card. */
 export function tradeStatusTooltipHtml(
     treaty: boolean, tendency: string, decision: DiplomaticDecision, note = "",
 ): string {
-    const lines = [
-        escapeHtml(t(treaty ? "ui.trade.treaty" : "ui.trade.noTreaty")),
-        escapeHtml(t("ui.trade.tendency", { tendency })),
-    ];
+    const text = resolveTexts({
+        treaty: [treaty ? "ui.trade.treaty" : "ui.trade.noTreaty"],
+        tendency: ["ui.trade.tendency", { tendency }],
+    });
+    const lines = [escapeHtml(text.treaty), escapeHtml(text.tendency)];
     if (note) lines.push(escapeHtml(note));
-    const desc = lines.join("<br>");
-    return html`<div class="tip-reason"><p class="tip-desc">${rawHtml(desc)}</p>${rawHtml(willingnessHtml(decision))}</div>`;
+    const parts = trustedParts({ desc: lines.join("<br>"), verdict: willingnessHtml(decision) });
+    return html`<div class="tip-reason"><p class="tip-desc">${parts.desc}</p>${parts.verdict}</div>`;
 }
 
 export function tradeStatusTooltipAttrs(

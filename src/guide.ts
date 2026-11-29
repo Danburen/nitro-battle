@@ -1,8 +1,11 @@
-import { CLAIM_COST, DIPLOMATIC_PROFILES, TRUCE_DAYS } from "./game/diplomacy.ts";
+import { CLAIM_COST } from "./game/diplomacy.ts";
+import { DEFENSE_PACT_COOLDOWN, DEFENSE_PACT_COST } from "./game/defensePact.ts";
+import { VICTORY_DAY_LIMIT } from "./game/victory.ts";
 import { DAYS_PER_SEASON } from "./game/types/world.ts";
 import { t } from "./i18n/index.ts";
-import { html, rawHtml, setGameHtml } from "./ui/text.ts";
+import { html, setGameHtml } from "./ui/text.ts";
 import type { SafeHtml } from "./ui/text.ts";
+import { resolveTexts, trustedParts } from "./ui/view.ts";
 
 export interface GuideHandle {
     open(): void;
@@ -25,34 +28,11 @@ function guideSections(): readonly GuideSection[] {
             label: t("guide.section.basics.label"),
             lead: t("guide.section.basics.lead"),
             items: [
-                {
-                    title: t("guide.step.viewSelect.title"),
-                    body: t("guide.step.viewSelect.body"),
-                },
-                {
-                    title: t("guide.step.mapTint.title"),
-                    body: t("guide.step.mapTint.body"),
-                },
-                {
-                    title: t("guide.step.moveMerge.title"),
-                    body: t("guide.step.moveMerge.body"),
-                },
-                {
-                    title: t("guide.step.splitGroup.title"),
-                    body: t("guide.step.splitGroup.body"),
-                },
-                {
-                    title: t("guide.step.multiDayMarch.title"),
-                    body: t("guide.step.multiDayMarch.body"),
-                },
-                {
-                    title: t("guide.step.endTurn.title"),
-                    body: t("guide.step.endTurn.body"),
-                },
-                {
-                    title: t("guide.step.shortcuts.title"),
-                    body: t("guide.step.shortcuts.body"),
-                },
+                { title: t("guide.step.mapSelection.title"), body: t("guide.step.mapSelection.body") },
+                { title: t("guide.step.recruit.title"), body: t("guide.step.recruit.body") },
+                { title: t("guide.step.stance.title"), body: t("guide.step.stance.body") },
+                { title: t("guide.step.turn.title"), body: t("guide.step.turn.body") },
+                { title: t("guide.step.shortcuts.title"), body: t("guide.step.shortcuts.body") },
             ],
         },
         {
@@ -60,26 +40,10 @@ function guideSections(): readonly GuideSection[] {
             label: t("guide.section.combat.label"),
             lead: t("guide.section.combat.lead"),
             items: [
-                {
-                    title: t("guide.step.armiesUnits.title"),
-                    body: t("guide.step.armiesUnits.body"),
-                },
-                {
-                    title: t("guide.step.organization.title"),
-                    body: t("guide.step.organization.body"),
-                },
-                {
-                    title: t("guide.step.battle.title"),
-                    body: t("guide.step.battle.body"),
-                },
-                {
-                    title: t("guide.step.garrison.title"),
-                    body: t("guide.step.garrison.body"),
-                },
-                {
-                    title: t("guide.step.supply.title"),
-                    body: t("guide.step.supply.body"),
-                },
+                { title: t("guide.step.troops.title"), body: t("guide.step.troops.body") },
+                { title: t("guide.step.clash.title"), body: t("guide.step.clash.body") },
+                { title: t("guide.step.garrison.title"), body: t("guide.step.garrison.body") },
+                { title: t("guide.step.supply.title"), body: t("guide.step.supply.body") },
             ],
         },
         {
@@ -87,42 +51,10 @@ function guideSections(): readonly GuideSection[] {
             label: t("guide.section.economy.label"),
             lead: t("guide.section.economy.lead"),
             items: [
-                {
-                    title: t("guide.step.resources.title"),
-                    body: t("guide.step.resources.body"),
-                },
-                {
-                    title: t("guide.step.rawFoodStrategic.title"),
-                    body: t("guide.step.rawFoodStrategic.body"),
-                },
-                {
-                    title: t("guide.step.trainingDeploy.title"),
-                    body: t("guide.step.trainingDeploy.body"),
-                },
-                {
-                    title: t("guide.step.buildingsOwnership.title"),
-                    body: t("guide.step.buildingsOwnership.body"),
-                },
-                {
-                    title: t("guide.step.stateInfrastructure.title"),
-                    body: t("guide.step.stateInfrastructure.body"),
-                },
-                {
-                    title: t("guide.step.constructionQueue.title"),
-                    body: t("guide.step.constructionQueue.body"),
-                },
-                {
-                    title: t("guide.step.buildMapLayers.title"),
-                    body: t("guide.step.buildMapLayers.body"),
-                },
-                {
-                    title: t("guide.step.stateFactoryAllocation.title"),
-                    body: t("guide.step.stateFactoryAllocation.body"),
-                },
-                {
-                    title: t("guide.step.occupation.title"),
-                    body: t("guide.step.occupation.body"),
-                },
+                { title: t("guide.step.resources.title"), body: t("guide.step.resources.body") },
+                { title: t("guide.step.construction.title"), body: t("guide.step.construction.body") },
+                { title: t("guide.step.factories.title"), body: t("guide.step.factories.body") },
+                { title: t("guide.step.occupation.title"), body: t("guide.step.occupation.body") },
             ],
         },
         {
@@ -130,60 +62,14 @@ function guideSections(): readonly GuideSection[] {
             label: t("guide.section.diplomacy.label"),
             lead: t("guide.section.diplomacy.lead"),
             items: [
+                { title: t("guide.step.policies.title"), body: t("guide.step.policies.body") },
+                { title: t("guide.step.claims.title"), body: t("guide.step.claims.body", { claimCost: CLAIM_COST }) },
                 {
-                    title: t("guide.step.policies.title"),
-                    body: t("guide.step.policies.body"),
+                    title: t("guide.step.defensePact.title"),
+                    body: t("guide.step.defensePact.body", { pactCost: DEFENSE_PACT_COST, pactCooldown: DEFENSE_PACT_COOLDOWN }),
                 },
-                {
-                    title: t("guide.step.stability.title"),
-                    body: t("guide.step.stability.body"),
-                },
-                {
-                    title: t("guide.step.ownership.title"),
-                    body: t("guide.step.ownership.body"),
-                },
-                {
-                    title: t("guide.step.diplomacyPage.title"),
-                    body: t("guide.step.diplomacyPage.body"),
-                },
-                {
-                    title: t("guide.step.expansionPage.title"),
-                    body: t("guide.step.expansionPage.body", { cost: CLAIM_COST }),
-                },
-                {
-                    title: t("guide.step.stateHoverSnapshot.title"),
-                    body: t("guide.step.stateHoverSnapshot.body"),
-                },
-                {
-                    title: t("guide.step.claimsWarGoals.title"),
-                    body: t("guide.step.claimsWarGoals.body", {
-                        claimCost: CLAIM_COST,
-                        conquestCost: DIPLOMATIC_PROFILES.conquest.cost,
-                        conquestDays: DIPLOMATIC_PROFILES.conquest.days,
-                        conquestUpkeep: DIPLOMATIC_PROFILES.conquest.upkeep,
-                        conquestValidDays: DIPLOMATIC_PROFILES.conquest.validDays,
-                        annexCost: DIPLOMATIC_PROFILES.annex.cost,
-                        annexDays: DIPLOMATIC_PROFILES.annex.days,
-                        annexUpkeep: DIPLOMATIC_PROFILES.annex.upkeep,
-                        annexValidDays: DIPLOMATIC_PROFILES.annex.validDays,
-                    }),
-                },
-                {
-                    title: t("guide.step.preparationQueue.title"),
-                    body: t("guide.step.preparationQueue.body"),
-                },
-                {
-                    title: t("guide.step.enforceWarGoals.title"),
-                    body: t("guide.step.enforceWarGoals.body"),
-                },
-                {
-                    title: t("guide.step.whitePeace.title"),
-                    body: t("guide.step.whitePeace.body", { days: TRUCE_DAYS }),
-                },
-                {
-                    title: t("guide.step.aiOpponent.title"),
-                    body: t("guide.step.aiOpponent.body"),
-                },
+                { title: t("guide.step.trade.title"), body: t("guide.step.trade.body") },
+                { title: t("guide.step.ai.title"), body: t("guide.step.ai.body") },
             ],
         },
         {
@@ -191,18 +77,9 @@ function guideSections(): readonly GuideSection[] {
             label: t("guide.section.world.label"),
             lead: t("guide.section.world.lead"),
             items: [
-                {
-                    title: t("guide.step.seasons.title"),
-                    body: t("guide.step.seasons.body", { days: DAYS_PER_SEASON }),
-                },
-                {
-                    title: t("guide.step.victory.title"),
-                    body: t("guide.step.victory.body"),
-                },
-                {
-                    title: t("guide.step.warReport.title"),
-                    body: t("guide.step.warReport.body"),
-                },
+                { title: t("guide.step.seasons.title"), body: t("guide.step.seasons.body", { days: DAYS_PER_SEASON }) },
+                { title: t("guide.step.report.title"), body: t("guide.step.report.body") },
+                { title: t("guide.step.victory.title"), body: t("guide.step.victory.body", { limit: VICTORY_DAY_LIMIT }) },
             ],
         },
     ];
@@ -210,36 +87,46 @@ function guideSections(): readonly GuideSection[] {
 
 function guideMarkup(): SafeHtml {
     const sections = guideSections();
+    const text = resolveTexts({
+        title: ["guide.title"],
+        subtitle: ["guide.subtitle"],
+        close: ["guide.close"],
+        footNote: ["guide.footNote"],
+        back: ["guide.back"],
+    });
 
     const tabs = sections.map((section, index) =>
         html`<button class="guide-tab${index === 0 ? " active" : ""}" data-guide-tab="${section.id}">${section.label}</button>`).join("");
 
-    const panels = sections.map((section, index) => html`
-        <section class="guide-section${index === 0 ? "" : " hidden"}" data-guide-section="${section.id}">
-            <p class="guide-lead">${section.lead}</p>
-            <div class="guide-grid">
-                ${rawHtml(section.items.map((item) => html`
-                    <article class="guide-item">
-                        <h3>${item.title}</h3>
-                        <p>${item.body}</p>
-                    </article>`).join(""))}
-            </div>
-        </section>`).join("");
+    const panels = sections.map((section, index) => {
+        const items = section.items.map((item) => html`
+            <article class="guide-item">
+                <h3>${item.title}</h3>
+                <p>${item.body}</p>
+            </article>`).join("");
+        const parts = trustedParts({ items });
+        return html`
+            <section class="guide-section${index === 0 ? "" : " hidden"}" data-guide-section="${section.id}">
+                <p class="guide-lead">${section.lead}</p>
+                <div class="guide-grid">${parts.items}</div>
+            </section>`;
+    }).join("");
 
+    const parts = trustedParts({ tabs, panels });
     return html`
         <div class="guide-card">
             <div class="guide-head">
                 <div>
-                    <h2>${t("guide.title")}</h2>
-                    <p>${t("guide.subtitle")}</p>
+                    <h2>${text.title}</h2>
+                    <p>${text.subtitle}</p>
                 </div>
-                <button class="btn btn-icon guide-close" data-guide-close aria-label="${t("guide.close")}">✕</button>
+                <button class="btn btn-icon guide-close" data-guide-close aria-label="${text.close}">✕</button>
             </div>
-            <nav class="guide-tabs" id="guide-tabs">${rawHtml(tabs)}</nav>
-            <div class="guide-body">${rawHtml(panels)}</div>
+            <nav class="guide-tabs" id="guide-tabs">${parts.tabs}</nav>
+            <div class="guide-body">${parts.panels}</div>
             <div class="guide-foot">
-                <span>${t("guide.footNote")}</span>
-                <button class="btn btn-primary" data-guide-close>${t("guide.back")}</button>
+                <span>${text.footNote}</span>
+                <button class="btn btn-primary" data-guide-close>${text.back}</button>
             </div>
         </div>`;
 }

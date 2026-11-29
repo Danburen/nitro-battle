@@ -9,8 +9,7 @@ import type { Province } from "../types/entities.ts";
 export const DEPOSIT_RANDOM_SALT = 0x0d3b0f17;
 
 /**
- * Assign raw/strategic mine levels from terrain after provinces and biomes exist.
- * Independent rolls let a province hold neither, one, or both deposits.
+ * Assign raw mine levels from terrain after provinces and biomes exist.
  */
 export function generateProvinceDeposits(provinces: Province[], terrain: BiomeMap, seed: number): void {
     const rand = new LCGRandom(seed ^ DEPOSIT_RANDOM_SALT);
@@ -20,7 +19,6 @@ export function generateProvinceDeposits(provinces: Province[], terrain: BiomeMa
         const land = terrain.passable[province.site] === 1;
         province.deposits = {
             raw: land ? rollDepositLevel(rule.raw, rand) : 0,
-            strategic: land ? rollDepositLevel(rule.strategic, rand) : 0,
         };
     }
 }

@@ -14,7 +14,6 @@ import type {
     VoronoiCell,
     VoronoiEdge,
     VoronoiGraph,
-    VoronoiStats,
     VoronoiVertex,
 } from "./types.ts";
 import { pMod } from "../../../utils/math.ts";
@@ -472,18 +471,3 @@ function relaxSites(graph: VoronoiGraph): Point[] {
     return relaxed;
 }
 
-export function summarizeVoronoi(graph: VoronoiGraph): VoronoiStats {
-    let totalArea = 0;
-
-    for (const cell of graph.cells) {
-        totalArea += cell.area;
-    }
-
-    return {
-        siteCount: graph.sites.length,
-        vertexCount: graph.vertices.length,
-        edgeCount: graph.edges.length,
-        cellCount: graph.cells.length,
-        totalArea,
-    };
-}

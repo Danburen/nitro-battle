@@ -3,30 +3,28 @@ import type { GameState } from "./types/state.ts";
 
 /**
  * Read-only relation queries shared by diplomacy, movement and rendering.
- * Keeping them out of `alliance.ts` avoids import cycles: these helpers only
- * inspect `state.alliances`.
+ * Defense pacts are strictly defensive: they protect signatories from each
+ * other and pull a partner in only when its signatory is attacked.
  */
 
 function living(state: GameState, nation: number): boolean {
     return Number.isInteger(nation) && nation >= 0 && state.nations[nation]?.alive === true;
 }
 
-export function inSameAlliance(state: GameState, a: number, b: number): boolean {
+export function hasDefensePact(state: GameState, a: number, b: number): boolean {
     if (a === b || !living(state, a) || !living(state, b)) return false;
-    return state.alliances.some((alliance) => alliance.members.includes(a) && alliance.members.includes(b));
+    return state.defensePacts.some((pact) =>
+        (pact.a === a && pact.b === b) || (pact.a === b && pact.b === a));
 }
 
-/** Allies may pass through each other's territory; neutrals may not. */
-export function hasMilitaryAccess(state: GameState, nationId: number, territoryOwner: number): boolean {
-    if (nationId === territoryOwner) return true;
-    if (territoryOwner === NEUTRAL || !living(state, nationId) || !living(state, territoryOwner)) return false;
-    return inSameAlliance(state, nationId, territoryOwner);
+/** Pacts do not grant military access; territory remains closed unless owned. */
+export function hasMilitaryAccess(_state: GameState, nationId: number, territoryOwner: number): boolean {
+    return nationId === territoryOwner;
 }
 
-/** Relations that forbid a declaration of war (self and alliance). */
+/** Relations that forbid a declaration of war: self and an active defense pact. */
 export function isProtectedRelation(state: GameState, a: number, b: number): boolean {
-    if (a === b) return true;
-    return inSameAlliance(state, a, b);
+    return a === b || hasDefensePact(state, a, b);
 }
 
 export function nationDisplayColor(state: GameState, nationId: number): string {

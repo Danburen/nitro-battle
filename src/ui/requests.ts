@@ -11,11 +11,11 @@ import { TRADE_AGREEMENT_DAYS } from "../game/trade.ts";
 import type { DiplomaticRequest } from "../game/types/diplomacy.ts";
 import type { GameState } from "../game/types/state.ts";
 import { t } from "../i18n/index.ts";
-import { escapeGameText, iconMaskStyle } from "./text.ts";
-import { html, rawHtml } from "./safeHtml.ts";
+import { escapeGameText, html, iconMaskStyle } from "./text.ts";
 import { tooltipAttrs } from "./tooltip.ts";
 import { nationFlagHtmlFor } from "./flags.ts";
 import { TRADE_KIND_LABEL, cadenceToken, transferList } from "./trade.ts";
+import { resolveTexts, trustedParts } from "./view.ts";
 
 /** Only pending offers aimed at the player get an icon; dead ones expire in the turn tick. */
 export function pendingPlayerRequests(state: GameState): DiplomaticRequest[] {
@@ -37,30 +37,35 @@ export function requestHoverText(state: GameState, request: DiplomaticRequest): 
 }
 
 function requestDetailSource(state: GameState, request: DiplomaticRequest): string {
-    if (request.kind === "alliance") {
-        const alliance = state.alliances.find((entry) => entry.id === request.allianceId);
-        const leader = alliance
-            ? state.nations[alliance.leader]?.name ?? t("panels.diplomacy.alliance.leaderFallback")
-            : requestName(state, request);
-        return t("panels.diplomacy.request.detail.alliance", { leader, count: alliance?.members.length ?? 0 });
+    if (request.kind === "defense-pact") {
+        return t("panels.diplomacy.request.detail.defense-pact", { nation: requestName(state, request) });
     }
     const kind = TRADE_KIND_LABEL[request.tradeKind ?? "exchange"];
-    const lines: string[] = [t("panels.diplomacy.request.detail.trade", { kind })];
+    const days = request.tradeDays ?? TRADE_AGREEMENT_DAYS;
+    const text = resolveTexts({
+        trade: ["panels.diplomacy.request.detail.trade", { kind }],
+        give: ["panels.diplomacy.trade.request.give"],
+        provides: ["panels.diplomacy.trade.provides"],
+        weProvide: ["panels.diplomacy.trade.weProvide"],
+        note: ["panels.diplomacy.trade.request.note", { cadence: cadenceToken("monthly"), days }],
+    });
+    const lines: string[] = [text.trade];
     const give = request.tradeGive ?? [];
     const receive = request.tradeReceive ?? [];
     if (request.tradeKind === "aid") {
-        lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${t("panels.diplomacy.trade.request.give")}</span>${rawHtml(transferList(receive, "out"))}</div>`);
+        const parts = trustedParts({ transfers: transferList(receive, "out") });
+        lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${text.give}</span>${parts.transfers}</div>`);
     } else {
         if (give.length) {
-            lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${t("panels.diplomacy.trade.provides")}</span>${rawHtml(transferList(give, "in"))}</div>`);
+            const parts = trustedParts({ transfers: transferList(give, "in") });
+            lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${text.provides}</span>${parts.transfers}</div>`);
         }
         if (receive.length) {
-            lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${t("panels.diplomacy.trade.weProvide")}</span>${rawHtml(transferList(receive, "out"))}</div>`);
+            const parts = trustedParts({ transfers: transferList(receive, "out") });
+            lines.push(html`<div class="trade-request-line"><span class="trade-side-label">${text.weProvide}</span>${parts.transfers}</div>`);
         }
     }
-    lines.push(html`<p class="trade-request-note">${t("panels.diplomacy.trade.request.note", {
-        cadence: cadenceToken("monthly"), days: request.tradeDays ?? TRADE_AGREEMENT_DAYS,
-    })}</p>`);
+    lines.push(html`<p class="trade-request-note">${text.note}</p>`);
     return lines.join("");
 }
 
@@ -73,15 +78,23 @@ export function requestDialogBody(state: GameState, request: DiplomaticRequest):
 export function pendingRequestsHtml(state: GameState): string {
     const requests = pendingPlayerRequests(state);
     if (!requests.length) return "";
-    const label = t("ui.topbar.requests.label");
+    const text = resolveTexts({
+        label: ["ui.topbar.requests.label"],
+        body: ["ui.topbar.requests.body"],
+    });
     const icons = requests.map((request) => {
-        const title = requestHoverText(state, request);
-        const body = t("ui.topbar.requests.body");
+        const title = escapeGameText(requestHoverText(state, request));
+        const parts = trustedParts({
+            tip: tooltipAttrs(title, escapeGameText(text.body)),
+            flag: nationFlagHtmlFor(state, request.from, 20),
+            mask: iconMaskStyle("treaty"),
+        });
         return html`<button class="top-request" data-action="request-open" data-request="${request.id}"
-            aria-label="${escapeGameText(title)}" ${rawHtml(tooltipAttrs(escapeGameText(title), escapeGameText(body)))}>
-            ${rawHtml(nationFlagHtmlFor(state, request.from, 20))}
-            <span class="icon-glyph top-request-icon" aria-hidden="true" ${rawHtml(iconMaskStyle("treaty"))}></span>
+            aria-label="${title}" ${parts.tip}>
+            ${parts.flag}
+            <span class="icon-glyph top-request-icon" aria-hidden="true" ${parts.mask}></span>
         </button>`;
     }).join("");
-    return html`<div class="top-requests" role="group" aria-label="${label}">${rawHtml(icons)}</div>`;
+    const parts = trustedParts({ icons });
+    return html`<div class="top-requests" role="group" aria-label="${text.label}">${parts.icons}</div>`;
 }

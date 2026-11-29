@@ -2,21 +2,20 @@ import type { GameEngine } from "../../game/engine.ts";
 import type { SoundManager } from "../../audio/index.ts";
 import {
     DIPLOMATIC_PROFILES, canDeclareWar, canPrepareDiplomaticAction, cancelRefund,
-    decidePeace, isAtWar, truceDays, warDuration,
+    decidePeace, isAtWar, truceDays, warDuration, warPrepDays,
 } from "../../game/diplomacy.ts";
 import { nationArmyCount, nationProvinceCount } from "../../game/rules.ts";
 import { warGoalProgress } from "../../game/settlement.ts";
 import { tendencyProfileOf } from "../../game/ai/tendencies.ts";
 import {
-    ALLIANCE_CREATE_COST, allianceOf, canCreateAlliance, canInviteToAlliance,
-    decideAllianceInvite, decideJoinRequest,
-} from "../../game/alliance.ts";
-import { nationDisplayColor } from "../../game/access.ts";
-import { REQUEST_COOLDOWN_DAYS, requestCooldownDays } from "../../game/requests.ts";
+    canProposeDefensePact, decideDefensePact, defensePactCooldownDays, DEFENSE_PACT_COOLDOWN,
+} from "../../game/defensePact.ts";
+import { hasDefensePact, nationDisplayColor } from "../../game/access.ts";
+import { requestCooldownDays } from "../../game/requests.ts";
 import { tradePartners, tradeResourceKinds } from "../../game/trade.ts";
 import type { DiplomaticAction, DiplomaticActionKind, DiplomaticRequestKind } from "../../game/types/diplomacy.ts";
 import type { GameState } from "../../game/types/state.ts";
-import { escapeGameText, game, html, iconMaskStyle, rawHtml, setGameHtml } from "../text.ts";
+import { escapeGameText, game, html, iconMaskStyle, setGameHtml } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
 import { decisionTooltipAttrs } from "../decision-tip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
@@ -24,7 +23,7 @@ import type { PanelView } from "../panel.ts";
 import { nationOverviewBody, nationStats } from "../nation-info.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
 import { proposalCooldownTip, resourceNames } from "../trade.ts";
-import { gameHtml, scopedTexts } from "../view.ts";
+import { gameHtml, scopedTexts, trustedParts } from "../view.ts";
 import { t } from "../../i18n/index.ts";
 
 function diplomacyTexts() {
@@ -44,16 +43,8 @@ function diplomacyTexts() {
         statusAtWar: ["status.atWar"],
         statusTruce: ["status.truce"],
         statusAi: ["status.ai"],
-        allianceLabel: ["alliance.label"],
-        allianceNone: ["alliance.none"],
-        allianceHelpTitle: ["alliance.help.title"],
-        allianceLeave: ["alliance.leave"],
-        allianceAllyNote: ["alliance.allyNote"],
-        allianceSection: ["alliance.section"],
-        allianceInviteLabel: ["alliance.invite.label"],
-        allianceJoinLabel: ["alliance.join.label"],
-        allianceLeaderFallback: ["alliance.leaderFallback"],
-        allianceCreateLabel: ["alliance.create.label"],
+        pactProposeLabel: ["defensePact.propose.label"],
+        pactBreakLabel: ["defensePact.break.label"],
         overviewTargets: ["overview.targets"],
         overviewEnded: ["overview.ended"],
         overviewNoTarget: ["overview.noTarget"],
@@ -123,13 +114,9 @@ function diplomacyTexts() {
             t("panels.diplomacy.status.trade", { name, partner, count, kinds }),
         statusAtWarDays: (days: number) => t("panels.diplomacy.status.atWarDays", { days }),
         statusTruceDays: (days: number) => t("panels.diplomacy.status.truceDays", { days }),
-        allianceMemberCount: (count: number) => t("panels.diplomacy.alliance.memberCount", { count }),
-        allianceSummary: (leader: string, members: string) => t("panels.diplomacy.alliance.summary", { leader, members }),
-        allianceLeaveTip: (days: number) => t("panels.diplomacy.alliance.leave.tip", { days }),
-        allianceCreateNote: (cost: number) => t("panels.diplomacy.alliance.create.note", { cost }),
-        allianceCreateTip: (cost: number) => t("panels.diplomacy.alliance.create.tip", { cost }),
-        allianceInviteTip: (name: string) => t("panels.diplomacy.alliance.invite.tip", { name }),
-        allianceJoinTip: (leader: string, days: number) => t("panels.diplomacy.alliance.join.tip", { leader, days }),
+        pactProposeTip: (name: string) => t("panels.diplomacy.defensePact.propose.tip", { name }),
+        pactBreakTip: (days: number) => t("panels.diplomacy.defensePact.break.tip", { days }),
+        pactStatus: (name: string) => t("panels.diplomacy.defensePact.status", { name }),
         nationSwatchLabel: (name: string, status: string) =>
             t("panels.diplomacy.nation.swatchLabel", { name, status }),
         nationTip: (status: string, tendency: string, armies: number, states: number, provinces: number) =>
@@ -171,17 +158,30 @@ function statusBarHtml(state: GameState, nationId: number, text: DiplomacyTexts)
     if (!nation) return "";
     const enemies = state.nations.filter((other) => other.id !== nationId && isAtWar(state, nationId, other.id));
     const partners = tradePartners(state, nationId);
+    const pactPartners = state.defensePacts
+        .filter((pact) => pact.a === nationId || pact.b === nationId)
+        .map((pact) => pact.a === nationId ? pact.b : pact.a)
+        .filter((id) => state.nations[id]?.alive === true);
     const listSep = t("common.listSeparator");
     const label = text.statusLabel;
     const rows: string[] = [];
     if (enemies.length) {
         const allTip = text.statusWarAll(nation.name, enemies.map((enemy) => enemy.name).join(listSep));
-        const self = html`<span class="diplo-status-flag" ${rawHtml(tooltipAttrs(escapeGameText(nation.name), escapeGameText(allTip)))}>${rawHtml(nationFlagHtmlFor(state, nationId, 18))}</span>`;
+        const selfParts = trustedParts({
+            tip: tooltipAttrs(escapeGameText(nation.name), escapeGameText(allTip)),
+            flag: nationFlagHtmlFor(state, nationId, 18),
+        });
+        const self = html`<span class="diplo-status-flag" ${selfParts.tip}>${selfParts.flag}</span>`;
         const flags = enemies.map((enemy) => {
             const oneTip = text.statusWarOne(nation.name, enemy.name);
-            return html`<span class="diplo-status-flag" ${rawHtml(tooltipAttrs(escapeGameText(enemy.name), escapeGameText(oneTip)))}>${rawHtml(nationFlagHtmlFor(state, enemy.id, 18))}</span>`;
+            const flagParts = trustedParts({
+                tip: tooltipAttrs(escapeGameText(enemy.name), escapeGameText(oneTip)),
+                flag: nationFlagHtmlFor(state, enemy.id, 18),
+            });
+            return html`<span class="diplo-status-flag" ${flagParts.tip}>${flagParts.flag}</span>`;
         }).join("");
-        rows.push(html`<div class="diplo-status-row"><span class="icon-glyph diplo-status-icon diplo-status-icon--war" aria-hidden="true" ${rawHtml(iconMaskStyle("war"))}></span><span class="diplo-status-items">${rawHtml(self)}${rawHtml(flags)}</span></div>`);
+        const rowParts = trustedParts({ icon: iconMaskStyle("war"), self, flags });
+        rows.push(html`<div class="diplo-status-row"><span class="icon-glyph diplo-status-icon diplo-status-icon--war" aria-hidden="true" ${rowParts.icon}></span><span class="diplo-status-items">${rowParts.self}${rowParts.flags}</span></div>`);
     }
     if (partners.length) {
         const flags = partners.map((partnerId) => {
@@ -189,11 +189,30 @@ function statusBarHtml(state: GameState, nationId: number, text: DiplomacyTexts)
             if (!partner) return "";
             const kinds = tradeResourceKinds(state, nationId, partnerId);
             const body = text.statusTrade(nation.name, partner.name, kinds.length, resourceNames(kinds));
-            return html`<span class="diplo-status-flag" ${rawHtml(tooltipAttrs(escapeGameText(partner.name), escapeGameText(body)))}>${rawHtml(nationFlagHtmlFor(state, partnerId, 18))}</span>`;
+            const flagParts = trustedParts({
+                tip: tooltipAttrs(escapeGameText(partner.name), escapeGameText(body)),
+                flag: nationFlagHtmlFor(state, partnerId, 18),
+            });
+            return html`<span class="diplo-status-flag" ${flagParts.tip}>${flagParts.flag}</span>`;
         }).join("");
-        rows.push(html`<div class="diplo-status-row"><span class="icon-glyph diplo-status-icon diplo-status-icon--trade" aria-hidden="true" ${rawHtml(iconMaskStyle("trade"))}></span><span class="diplo-status-items">${rawHtml(flags)}</span></div>`);
+        const rowParts = trustedParts({ icon: iconMaskStyle("trade"), flags });
+        rows.push(html`<div class="diplo-status-row"><span class="icon-glyph diplo-status-icon diplo-status-icon--trade" aria-hidden="true" ${rowParts.icon}></span><span class="diplo-status-items">${rowParts.flags}</span></div>`);
     }
-    return rows.length ? html`<div class="diplo-status" aria-label="${label}">${rawHtml(rows.join(""))}</div>` : "";
+    if (pactPartners.length) {
+        const flags = pactPartners.map((partnerId) => {
+            const partner = state.nations[partnerId];
+            if (!partner) return "";
+            const flagParts = trustedParts({
+                tip: tooltipAttrs(escapeGameText(partner.name), escapeGameText(text.pactStatus(partner.name))),
+                flag: nationFlagHtmlFor(state, partnerId, 18),
+            });
+            return html`<span class="diplo-status-flag" ${flagParts.tip}>${flagParts.flag}</span>`;
+        }).join("");
+        const rowParts = trustedParts({ icon: iconMaskStyle("treaty"), flags });
+        rows.push(html`<div class="diplo-status-row"><span class="icon-glyph diplo-status-icon diplo-status-icon--pact" aria-hidden="true" ${rowParts.icon}></span><span class="diplo-status-items">${rowParts.flags}</span></div>`);
+    }
+    const parts = trustedParts({ rows: rows.join("") });
+    return rows.length ? html`<div class="diplo-status" aria-label="${label}">${parts.rows}</div>` : "";
 }
 
 function readyActions(state: GameState, nationId: number): DiplomaticAction[] {
@@ -228,16 +247,21 @@ function projectsHtml(state: GameState, nationId: number, text: DiplomacyTexts):
         const status = expired ? text.projectTipExpired
             : preparing ? text.projectTipPreparing : text.projectTipReady;
         const tip = text.projectTip(actionLabel(state, action, text), status, cancelHint);
-        return html`<span class="diplo-project-chip${ready ? " ready" : ""}${expired ? " expired" : ""}" ${rawHtml(tooltipAttrs(escapeGameText(short), tip))}>${short} · ${time}</span>`;
+        const chipParts = trustedParts({ tip: tooltipAttrs(escapeGameText(short), tip) });
+        return html`<span class="diplo-project-chip${ready ? " ready" : ""}${expired ? " expired" : ""}" ${chipParts.tip}>${short} · ${time}</span>`;
     }).join("");
-    return html`<div class="diplo-projects">${rawHtml(chips)}</div>`;
+    const parts = trustedParts({ chips });
+    return html`<div class="diplo-projects">${parts.chips}</div>`;
 }
 
 /** Cooldown wins over the normal tooltip; the button stays visible but inert. */
 function requestGate(
     state: GameState, kind: DiplomaticRequestKind, nationId: number, normalTip: string, text: DiplomacyTexts,
 ): { readonly blocked: boolean; readonly attrs: string; readonly tip: string } {
-    const days = requestCooldownDays(state, kind, nationId);
+    const days = Math.max(
+        requestCooldownDays(state, kind, nationId),
+        kind === "defense-pact" ? defensePactCooldownDays(state, 0, nationId) : 0,
+    );
     return days > 0
         ? {
             blocked: true,
@@ -263,41 +287,25 @@ function craftAllowed(
     return canPrepareDiplomaticAction(preview, 0, kind, target, stateId);
 }
 
-/** Alliance actions rendered inline with the other diplomatic actions. */
-function allianceActionsHtml(state: GameState, nationId: number, text: DiplomacyTexts): string {
+/** Bilateral defense pact action rendered inline with the other diplomatic actions. */
+function defensePactActionsHtml(state: GameState, nationId: number, text: DiplomacyTexts): string {
     if (state.winner !== null) return "";
-    const myAlliance = allianceOf(state, 0);
-    const targetAlliance = allianceOf(state, nationId);
-    const buttons: string[] = [];
-    if (!myAlliance) {
-        if (canCreateAlliance(state, 0)) {
-            const label = text.allianceCreateLabel;
-            buttons.push(html`<button class="btn btn-outline" data-action="create-alliance" ${rawHtml(tooltipAttrs(label, text.allianceCreateTip(ALLIANCE_CREATE_COST)))}>${label}</button>`);
-        }
-        if (targetAlliance) {
-            const leader = state.nations[targetAlliance.leader];
-            const joinTip = decisionTooltipAttrs(
-                text.allianceJoinTip(escapeGameText(leader?.name ?? text.allianceLeaderFallback), REQUEST_COOLDOWN_DAYS),
-                [{ decision: decideJoinRequest(state, targetAlliance.leader, 0) }],
-            );
-            const gate = requestGate(state, "alliance", targetAlliance.leader, joinTip, text);
-            const joinLabel = text.allianceJoinLabel;
-            buttons.push(html`<button class="btn btn-outline${gate.blocked ? " cooldown" : ""}" data-action="join-alliance" data-leader="${targetAlliance.leader}" ${rawHtml(gate.attrs)} ${rawHtml(gate.tip)}>${joinLabel}</button>`);
-        }
-    } else {
-        if (myAlliance.leader === 0 && canInviteToAlliance(state, 0, nationId)) {
-            const inviteTip = decisionTooltipAttrs(
-                text.allianceInviteTip(escapeGameText(state.nations[nationId].name)),
-                [{ decision: decideAllianceInvite(state, 0, nationId) }],
-            );
-            const gate = requestGate(state, "alliance", nationId, inviteTip, text);
-            const inviteLabel = text.allianceInviteLabel;
-            buttons.push(html`<button class="btn btn-outline${gate.blocked ? " cooldown" : ""}" data-action="invite-alliance" data-nation="${nationId}" ${rawHtml(gate.attrs)} ${rawHtml(gate.tip)}>${inviteLabel}</button>`);
-        }
-        const leaveLabel = text.allianceLeave;
-        buttons.push(html`<button class="btn btn-outline" data-action="leave-alliance" ${rawHtml(tooltipAttrs(leaveLabel, text.allianceLeaveTip(REQUEST_COOLDOWN_DAYS)))}>${leaveLabel}</button>`);
+    if (hasDefensePact(state, 0, nationId)) {
+        const label = text.pactBreakLabel;
+        const parts = trustedParts({ tip: tooltipAttrs(label, text.pactBreakTip(DEFENSE_PACT_COOLDOWN)) });
+        return html`<button class="btn btn-outline" data-action="break-defense-pact" data-nation="${nationId}" ${parts.tip}>${label}</button>`;
     }
-    return buttons.join("");
+    const target = state.nations[nationId];
+    if (!target?.alive) return "";
+    const label = text.pactProposeLabel;
+    const tip = decisionTooltipAttrs(
+        text.pactProposeTip(escapeGameText(target.name)),
+        [{ decision: decideDefensePact(state, 0, nationId) }],
+    );
+    const gate = requestGate(state, "defense-pact", nationId, tip, text);
+    const disabled = canProposeDefensePact(state, 0, nationId) ? "" : " disabled";
+    const parts = trustedParts({ attrs: `${gate.attrs}${disabled}`, tip: gate.tip });
+    return html`<button class="btn btn-outline${gate.blocked ? " cooldown" : ""}" data-action="propose-defense-pact" data-nation="${nationId}" ${parts.attrs} ${parts.tip}>${label}</button>`;
 }
 
 function nationHtml(state: GameState, nationId: number, text: DiplomacyTexts): string {
@@ -310,11 +318,14 @@ function nationHtml(state: GameState, nationId: number, text: DiplomacyTexts): s
             : truce > 0 ? text.statusTruceDays(truce) : text.statusAi;
     const summary = nationStats(state, nationId);
     const pillClass = !nation.alive ? "dead" : atWar ? "war" : "idle";
-    const head = html`<div class="diplo-head">${rawHtml(nationFlagHtmlFor(state, nation.id, 26))}<span class="diplo-name">${nation.name}</span><span class="status-pill ${pillClass}">${status}</span></div>`;
+    const headParts = trustedParts({ flag: nationFlagHtmlFor(state, nation.id, 26) });
+    const head = html`<div class="diplo-head">${headParts.flag}<span class="diplo-name">${nation.name}</span><span class="status-pill ${pillClass}">${status}</span></div>`;
     const stats = nationOverviewBody(state, summary, " diplo-kv");
-    const base = html`${rawHtml(head)}${rawHtml(stats)}<div class="diplo-divider"></div>`;
+    const baseParts = trustedParts({ head, stats });
+    const base = html`${baseParts.head}${baseParts.stats}<div class="diplo-divider"></div>`;
     if (!nation.alive) {
-        return html`<div class="diplo-row dead diplo-card" data-diplo-card="${nationId}" tabindex="-1">${rawHtml(base)}${rawHtml(projectsHtml(state, nationId, text))}</div>`;
+        const parts = trustedParts({ base, projects: projectsHtml(state, nationId, text) });
+        return html`<div class="diplo-row dead diplo-card" data-diplo-card="${nationId}" tabindex="-1">${parts.base}${parts.projects}</div>`;
     }
 
     const ready = readyActions(state, nationId);
@@ -323,12 +334,20 @@ function nationHtml(state: GameState, nationId: number, text: DiplomacyTexts): s
     const declareTip = ready.length ? text.declareTipReady
         : truce > 0 ? text.declareTipTruce(truce) : text.declareTipNone(claimCount);
     const declareLabel = text.declareLabel;
-    const declareBtn = html`<button class="btn btn-primary" data-action="declare-open" data-nation="${nationId}" data-diplo-focus="declare-${nationId}" ${rawHtml(ready.length && state.winner === null ? "" : " disabled")} ${rawHtml(tooltipAttrs(declareLabel, declareTip))}>${declareLabel}</button>`;
+    const declareParts = trustedParts({
+        disabled: ready.length && state.winner === null ? "" : " disabled",
+        tip: tooltipAttrs(declareLabel, declareTip),
+    });
+    const declareBtn = html`<button class="btn btn-primary" data-action="declare-open" data-nation="${nationId}" data-diplo-focus="declare-${nationId}" ${declareParts.disabled} ${declareParts.tip}>${declareLabel}</button>`;
 
     const preparing = state.diplomaticActions.some((action) => action.nation === 0 && action.target === nationId && state.day < action.readyDay);
     const craftLabel = preparing ? text.craftStop : text.craftStart;
     const craftTip = preparing ? text.craftTipStop : text.craftTipStart;
-    const craftBtn = html`<button class="btn btn-outline" data-action="diplo-menu-open" data-nation="${nationId}" data-diplo-focus="menu-${nationId}" ${rawHtml(atWar || state.winner !== null ? " disabled" : "")} ${rawHtml(tooltipAttrs(craftLabel, atWar ? text.craftTipAtWar : craftTip))}>${craftLabel}</button>`;
+    const craftParts = trustedParts({
+        disabled: atWar || state.winner !== null ? " disabled" : "",
+        tip: tooltipAttrs(craftLabel, atWar ? text.craftTipAtWar : craftTip),
+    });
+    const craftBtn = html`<button class="btn btn-outline" data-action="diplo-menu-open" data-nation="${nationId}" data-diplo-focus="menu-${nationId}" ${craftParts.disabled} ${craftParts.tip}>${craftLabel}</button>`;
 
     let goalHtml = "";
     const actionButtons: string[] = [craftBtn];
@@ -343,25 +362,49 @@ function nationHtml(state: GameState, nationId: number, text: DiplomacyTexts): s
                 ours ? text.goalOurs : text.goalTheirs, goal, progress.held, progress.total,
                 progress.canEnforce ? text.goalEnforceNote : "",
             );
-            goalHtml = html`<div class="diplo-goal" ${rawHtml(tooltipAttrs(text.goalTitle, escapeGameText(requirement)))}>${summary}</div>`;
-            if (ours) actionButtons.push(html`<button class="btn btn-outline" data-action="enforce-war-goal" data-nation="${nationId}" data-diplo-focus="enforce-${nationId}" ${rawHtml(progress.canEnforce && state.winner === null ? "" : " disabled")} ${rawHtml(tooltipAttrs(text.goalEnforceLabel, text.goalEnforceTip))}>${text.goalEnforceButton}</button>`);
+            const goalParts = trustedParts({ tip: tooltipAttrs(text.goalTitle, escapeGameText(requirement)) });
+            goalHtml = html`<div class="diplo-goal" ${goalParts.tip}>${summary}</div>`;
+            if (ours) {
+                const enforceParts = trustedParts({
+                    disabled: progress.canEnforce && state.winner === null ? "" : " disabled",
+                    tip: tooltipAttrs(text.goalEnforceLabel, text.goalEnforceTip),
+                });
+                actionButtons.push(html`<button class="btn btn-outline" data-action="enforce-war-goal" data-nation="${nationId}" data-diplo-focus="enforce-${nationId}" ${enforceParts.disabled} ${enforceParts.tip}>${text.goalEnforceButton}</button>`);
+            }
         }
         const peaceEnabled = state.winner === null ? "" : " disabled";
+        const offerParts = trustedParts({
+            disabled: peaceEnabled,
+            acceptTip: tooltipAttrs(text.peaceAcceptLabel, text.peaceAcceptTip),
+            rejectTip: tooltipAttrs(text.peaceRejectLabel, text.peaceRejectTip),
+        });
+        const proposeParts = trustedParts({
+            disabled: peaceEnabled,
+            tip: decisionTooltipAttrs(text.peaceProposeWhite(escapeGameText(nation.name)), [{ decision: decidePeace(state, nationId, 0) }]),
+        });
         actionButtons.push(hasOffer
-            ? html`<button class="btn btn-outline" data-action="accept-peace" data-nation="${nationId}" data-diplo-focus="accept-${nationId}" ${rawHtml(peaceEnabled)} ${rawHtml(tooltipAttrs(text.peaceAcceptLabel, text.peaceAcceptTip))}>${text.peaceAcceptLabel}</button><button class="btn btn-outline" data-action="reject-peace" data-nation="${nationId}" data-diplo-focus="reject-${nationId}" ${rawHtml(peaceEnabled)} ${rawHtml(tooltipAttrs(text.peaceRejectLabel, text.peaceRejectTip))}>${text.peaceRejectButton}</button>`
-            : html`<button class="btn btn-outline" data-action="propose-peace" data-nation="${nationId}" data-diplo-focus="peace-${nationId}" ${rawHtml(peaceEnabled)} ${rawHtml(decisionTooltipAttrs(text.peaceProposeWhite(escapeGameText(nation.name)), [{ decision: decidePeace(state, nationId, 0) }]))}>${text.peaceProposeLabel}</button>`);
+            ? html`<button class="btn btn-outline" data-action="accept-peace" data-nation="${nationId}" data-diplo-focus="accept-${nationId}" ${offerParts.disabled} ${offerParts.acceptTip}>${text.peaceAcceptLabel}</button><button class="btn btn-outline" data-action="reject-peace" data-nation="${nationId}" data-diplo-focus="reject-${nationId}" ${offerParts.disabled} ${offerParts.rejectTip}>${text.peaceRejectButton}</button>`
+            : html`<button class="btn btn-outline" data-action="propose-peace" data-nation="${nationId}" data-diplo-focus="peace-${nationId}" ${proposeParts.disabled} ${proposeParts.tip}>${text.peaceProposeLabel}</button>`);
     } else {
-        actionButtons.push(html`<button class="btn btn-outline" data-action="propose-peace" data-nation="${nationId}" data-diplo-focus="peace-${nationId}" disabled ${rawHtml(tooltipAttrs(text.peaceProposeLabel, text.peaceProposeDisabledTip))}>${text.peaceProposeLabel}</button>`);
+        const disabledParts = trustedParts({ tip: tooltipAttrs(text.peaceProposeLabel, text.peaceProposeDisabledTip) });
+        actionButtons.push(html`<button class="btn btn-outline" data-action="propose-peace" data-nation="${nationId}" data-diplo-focus="peace-${nationId}" disabled ${disabledParts.tip}>${text.peaceProposeLabel}</button>`);
         actionButtons.push(declareBtn);
     }
 
-    actionButtons.push(allianceActionsHtml(state, nationId, text));
+    actionButtons.push(defensePactActionsHtml(state, nationId, text));
+    const parts = trustedParts({
+        base,
+        statusBar: statusBarHtml(state, nationId, text),
+        actions: actionButtons.join(""),
+        goal: goalHtml,
+        projects: projectsHtml(state, nationId, text),
+    });
     return html`<div class="diplo-row diplo-card${hasOffer ? " offer" : ""}" data-diplo-card="${nationId}" tabindex="-1">
-        ${rawHtml(base)}
-        ${rawHtml(statusBarHtml(state, nationId, text))}
+        ${parts.base}
+        ${parts.statusBar}
         <div class="diplo-actions-head">${text.actionsHead}</div>
-        <div class="diplo-button-row">${rawHtml(actionButtons.join(""))}</div>
-        ${rawHtml(goalHtml)}${rawHtml(projectsHtml(state, nationId, text))}
+        <div class="diplo-button-row">${parts.actions}</div>
+        ${parts.goal}${parts.projects}
     </div>`;
 }
 
@@ -389,20 +432,27 @@ function relationsHtml(state: GameState, target: number | null, text: DiplomacyT
         );
         const label = text.nationSwatchLabel(nation.name, status);
         const color = nationDisplayColor(state, nation.id);
+        const swatchParts = trustedParts({
+            tip: tooltipAttrs(escapeGameText(nation.name), tip),
+            flag: nationFlagHtmlFor(state, nation.id, 22),
+        });
         return html`<button class="diplo-swatch${selected ? " selected" : ""}${nation.alive ? "" : " dead"}${war ? " war" : ""}${truce ? " truce" : ""}" role="tab" aria-selected="${selected}"
             aria-label="${label}" style="--pc:${color}"
             data-action="diplo-target" data-nation="${nation.id}" data-diplo-focus="nation-${nation.id}"
-            ${rawHtml(tooltipAttrs(escapeGameText(nation.name), tip))}>${rawHtml(nationFlagHtmlFor(state, nation.id, 22))}</button>`;
+            ${swatchParts.tip}>${swatchParts.flag}</button>`;
     }).join("");
+    const ended = state.winner !== null ? html`<p class="diplo-requirement">${text.overviewEnded}</p>` : "";
+    const card = target !== null ? nationHtml(state, target, text) : html`<p class="diplo-note">${text.overviewNoTarget}</p>`;
+    const parts = trustedParts({ tabs, ended, card });
     return html`
         <div class="diplo-overview-stats">
             <span class="status-pill ready">${annexed}</span>
             <span class="status-pill ${wars ? "war" : "idle"}">${warsText}</span>
             <span class="status-pill ${ready ? "ready" : "idle"}">${readyText}</span>
         </div>
-        <div class="diplo-swatches" role="tablist" aria-label="${text.overviewTargets}">${rawHtml(tabs)}</div>
-        ${rawHtml(state.winner !== null ? html`<p class="diplo-requirement">${text.overviewEnded}</p>` : "")}
-        ${rawHtml(target !== null ? nationHtml(state, target, text) : html`<p class="diplo-note">${text.overviewNoTarget}</p>`)}
+        <div class="diplo-swatches" role="tablist" aria-label="${text.overviewTargets}">${parts.tabs}</div>
+        ${parts.ended}
+        ${parts.card}
     `;
 }
 
@@ -417,6 +467,7 @@ export function diplomacyView(ctx: DiplomacyViewContext): PanelView {
     const text = diplomacyTexts();
     const player = state.nations[0];
     const status = gameHtml(game`[[politics:${Math.floor(player.politicalPower)}]]`);
+    const parts = trustedParts({ body: relationsHtml(state, target, text) });
     return {
         head: panelHead({
             title: text.title,
@@ -426,7 +477,7 @@ export function diplomacyView(ctx: DiplomacyViewContext): PanelView {
         }),
         bodyClass: "diplo-body",
         focusAttr: "data-diplo-focus",
-        body: html`${rawHtml(relationsHtml(state, target, text))}`,
+        body: html`${parts.body}`,
     };
 }
 
@@ -637,8 +688,12 @@ export class DiplomacyPanel {
                 : preparing ? text.refundCancel(refund, spent) : text.refundAbandon;
             const checked = this.menuCancels.has(action.id);
             const label = actionLabel(state, action, text);
+            const rowParts = trustedParts({
+                checked: checked ? "checked" : "",
+                disabled: state.winner !== null ? " disabled" : "",
+            });
             return html`<label class="diplo-menu-row">
-                <input type="checkbox" data-role="cancel" data-id="${action.id}" ${rawHtml(checked ? "checked" : "")} ${rawHtml(state.winner !== null ? " disabled" : "")} />
+                <input type="checkbox" data-role="cancel" data-id="${action.id}" ${rowParts.checked} ${rowParts.disabled} />
                 <span class="diplo-menu-main"><b>${label}</b><span>${time} · ${refundNote}</span></span>
             </label>`;
         }).join("");
@@ -651,9 +706,13 @@ export class DiplomacyPanel {
             const picked = this.menuCraft?.kind === "conquest" && this.menuCraft.stateId === region.id;
             const profile = DIPLOMATIC_PROFILES.conquest;
             const label = text.craftConquest(region.name);
-            const cost = text.craftCost(profile.cost, profile.days, profile.upkeep);
+            const cost = text.craftCost(profile.cost, warPrepDays(state, 0, "conquest"), profile.upkeep);
+            const rowParts = trustedParts({
+                checked: picked ? "checked" : "",
+                disabled: allowed ? "" : " disabled",
+            });
             return html`<label class="diplo-menu-row">
-                <input type="checkbox" data-role="craft" data-kind="conquest" data-state="${region.id}" ${rawHtml(picked ? "checked" : "")} ${rawHtml(allowed ? "" : " disabled")} />
+                <input type="checkbox" data-role="craft" data-kind="conquest" data-state="${region.id}" ${rowParts.checked} ${rowParts.disabled} />
                 <span class="diplo-menu-main"><b>${label}</b><span>${cost}</span></span>
             </label>`;
         }).join("");
@@ -661,9 +720,13 @@ export class DiplomacyPanel {
         const annexPicked = this.menuCraft?.kind === "annex";
         const annexProfile = DIPLOMATIC_PROFILES.annex;
         const annexLabel = text.craftAnnex(nation?.name ?? "?");
-        const annexCost = text.craftCostAnnex(annexProfile.cost, annexProfile.days, annexProfile.upkeep);
+        const annexCost = text.craftCostAnnex(annexProfile.cost, warPrepDays(state, 0, "annex"), annexProfile.upkeep);
+        const annexParts = trustedParts({
+            checked: annexPicked ? "checked" : "",
+            disabled: annexAllowed ? "" : " disabled",
+        });
         const annexRow = html`<label class="diplo-menu-row">
-            <input type="checkbox" data-role="craft" data-kind="annex" ${rawHtml(annexPicked ? "checked" : "")} ${rawHtml(annexAllowed ? "" : " disabled")} />
+            <input type="checkbox" data-role="craft" data-kind="annex" ${annexParts.checked} ${annexParts.disabled} />
             <span class="diplo-menu-main"><b>${annexLabel}</b><span>${annexCost}</span></span>
         </label>`;
 
@@ -684,18 +747,25 @@ export class DiplomacyPanel {
         const emptyCurrent = html`<p class="diplo-menu-empty">${text.menuEmptyCurrent}</p>`;
         const emptyClaims = html`<p class="diplo-menu-empty">${text.menuEmptyClaims}</p>`;
         const blockReason = craftBlockReason ? html`<p class="diplo-menu-empty">${craftBlockReason}</p>` : "";
+        const parts = trustedParts({
+            current: projectRows || emptyCurrent,
+            blockReason,
+            craftRows: craftRows || emptyClaims,
+            annexRow,
+            confirmEnabled,
+        });
         setGameHtml(card, html`
             <div class="diplo-menu-head"><span>${dialogLabel}</span><button class="diplo-menu-x" data-menu-close aria-label="${closeLabel}">×</button></div>
             <p class="diplo-menu-note">${text.menuNote}</p>
             <div class="diplo-menu-section">${text.menuSectionCurrent}</div>
-            ${rawHtml(projectRows || emptyCurrent)}
+            ${parts.current}
             <div class="diplo-menu-section">${text.menuSectionNew}</div>
-            ${rawHtml(blockReason)}
-            ${rawHtml(craftRows || emptyClaims)}
-            ${rawHtml(annexRow)}
+            ${parts.blockReason}
+            ${parts.craftRows}
+            ${parts.annexRow}
             <div class="diplo-menu-foot">
                 <span class="diplo-menu-delta ${delta > 0 ? "pos" : delta < 0 ? "neg" : ""}">${deltaText}</span>
-                <button class="btn btn-primary" data-menu-confirm ${rawHtml(confirmEnabled)}>${text.menuConfirm}</button>
+                <button class="btn btn-primary" data-menu-confirm ${parts.confirmEnabled}>${text.menuConfirm}</button>
                 <button class="btn" data-menu-close>${text.menuCancel}</button>
             </div>`);
     }
@@ -821,11 +891,12 @@ export class DiplomacyPanel {
         const title = text.declareTitle(nation?.name ?? "?");
         const closeLabel = text.declareClose;
         const confirmAttrs = this.declarePick === null ? " disabled" : `data-diplomatic-id="${this.declarePick}"`;
+        const parts = trustedParts({ options, confirmAttrs });
         setGameHtml(this.declarePop, html`
             <div class="declare-head"><span>${title}</span><button class="declare-x" data-close aria-label="${closeLabel}">×</button></div>
             <p class="declare-hint">${text.declareHint}</p>
-            <div class="declare-options">${rawHtml(options)}</div>
-            <button class="btn btn-primary declare-confirm" data-action="declare" data-nation="${this.declareNation}" ${rawHtml(confirmAttrs)}>${text.declareConfirm}</button>`);
+            <div class="declare-options">${parts.options}</div>
+            <button class="btn btn-primary declare-confirm" data-action="declare" data-nation="${this.declareNation}" ${parts.confirmAttrs}>${text.declareConfirm}</button>`);
     }
 
     private positionDeclare(): void {

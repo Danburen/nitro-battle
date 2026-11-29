@@ -4,13 +4,11 @@ import { NEUTRAL, SEASONS } from "../../game/types/world.ts";
 import type { GameState } from "../../game/types/state.ts";
 import type { LogEntry } from "../../game/types/log.ts";
 import { t } from "../../i18n/index.ts";
-import { chipToken, escapeHtml, html, rawHtml } from "../text.ts";
-import { gameHtml, renderUiView, scopedTexts } from "../view.ts";
+import { chipToken, escapeHtml, html } from "../text.ts";
+import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../view.ts";
 import type { UiPart, UiView } from "../view.ts";
-import { buildReportDigest, OUTCOME_LABEL } from "./digest.ts";
-import type { DayBlock, ProductionAgg } from "./digest.ts";
-
-const PLACE_LIMIT = 3;
+import { buildReportDigest } from "./digest.ts";
+import type { DayBlock } from "./digest.ts";
 
 /** All feed copy resolved before any `html` template; no `t()` inside markup. */
 function feedTexts() {
@@ -18,10 +16,6 @@ function feedTexts() {
         empty: ["empty"],
         etc: ["etc"],
         listSeparator: ["listSeparator"],
-        cumulative: ["cumulative"],
-        breach: ["breach"],
-        attackLoss: ["attackLoss"],
-        defenseLoss: ["defenseLoss"],
         neutralGarrison: ["neutralGarrison"],
         unknownNation: ["unknownNation"],
         dismiss: ["dismiss"],
@@ -30,17 +24,10 @@ function feedTexts() {
         ...s,
         captureSummary: (nation: string, count: number, tail: string): string =>
             t("misc.feed.captureSummary", { nation, count, tail }),
-        battleSummary: (nation: string, count: number): string =>
-            t("misc.feed.battleSummary", { nation, count }),
-        battleLine: (province: string, round: number): string =>
-            t("misc.feed.battleLine", { province, round }),
+        battleDetail: (params: { attackLoss: number; defenseLoss: number }): string =>
+            t("misc.feed.battleDetail", params),
         warDeclared: (aggressor: string): string =>
             t("misc.feed.warDeclared", { aggressor }),
-        train: (count: string): string => t("misc.feed.production.train", { count }),
-        buildStart: (count: string, places: string): string => t("misc.feed.production.buildStart", { count, places }),
-        buildDone: (count: string, places: string): string => t("misc.feed.production.buildDone", { count, places }),
-        deploy: (count: string, places: string): string => t("misc.feed.production.deploy", { count, places }),
-        places: (places: string, etc: string): string => t("misc.feed.places", { places, etc }),
     };
 }
 type FeedTexts = ReturnType<typeof feedTexts>;
@@ -53,7 +40,7 @@ interface FeedRenderContext {
     readonly text: FeedTexts;
 }
 
-/** Nation chip as a plain HTML string, ready for `rawHtml()` at the template edge. */
+/** Nation chip as a plain HTML string, ready for `trustedParts()` at the template edge. */
 function nationChip(state: GameState, id: number | undefined, text: FeedTexts): string {
     if (id === undefined || id === NEUTRAL) return text.neutralGarrison;
     const nation = state.nations[id];
@@ -78,26 +65,18 @@ function highlightHtml(entry: LogEntry, state: GameState, text: FeedTexts): UiPa
     const body = event?.kind === "war" && event.declaration
         ? text.warDeclared(nationChip(state, event.nation ?? entry.nationId, text))
         : entry.text;
+    const parts = trustedParts({ body });
     return html`<div class="feed-highlight tone-${entry.tone}${lost ? " feed-highlight--lost" : ""}">
         <span class="feed-highlight-mark">${mark}</span>
-        <span class="feed-highlight-text">${rawHtml(body)}</span>
+        <span class="feed-highlight-text">${parts.body}</span>
         <span class="feed-highlight-day">D${entry.day}</span>
         <button type="button" class="feed-highlight-close" data-feed-dismiss="${feedEntryKey(entry)}" title="${text.dismiss}" aria-label="${text.dismiss}">×</button>
     </div>`;
 }
 
 function starHtml(entry: LogEntry): UiPart {
-    return html`<div class="feed-star tone-${entry.tone}"><span class="feed-star-mark">★</span>${rawHtml(entry.text)}</div>`;
-}
-
-function countText(counts: Map<string, number>, text: FeedTexts): string {
-    return [...counts.entries()].map(([label, count]) => escapeHtml(label) + "×" + count).join(text.listSeparator);
-}
-
-function placesText(places: readonly string[], text: FeedTexts): string {
-    if (!places.length) return "";
-    const shown = places.slice(0, PLACE_LIMIT).map((place) => escapeHtml(place)).join(text.listSeparator);
-    return text.places(shown, places.length > PLACE_LIMIT ? text.etc : "");
+    const parts = trustedParts({ text: entry.text });
+    return html`<div class="feed-star tone-${entry.tone}"><span class="feed-star-mark">★</span>${parts.text}</div>`;
 }
 
 function captureGroups(block: DayBlock, ctx: FeedRenderContext): UiPart[] {
@@ -113,77 +92,46 @@ function captureGroups(block: DayBlock, ctx: FeedRenderContext): UiPart[] {
             ? " · " + states.slice(0, 2).map((name) => escapeHtml(name)).join(ctx.text.listSeparator) +
                 (states.length > 2 ? ctx.text.etc : "")
             : "";
-        const rows = entries.map((entry) => html`<li>${rawHtml(entry.text)}</li>`).join("");
-        const summary = ctx.text.captureSummary(nationChip(ctx.state, nation, ctx.text), entries.length, tail);
-        return html`<details class="feed-fold" data-key="${key}"${rawHtml(ctx.openKeys.has(key) ? " open" : "")}>
-            <summary>${rawHtml(summary)}</summary>
-            <ul class="feed-list">${rawHtml(rows)}</ul>
-        </details>`;
-    });
-}
-
-function battleGroup(block: DayBlock, ctx: FeedRenderContext): UiPart[] {
-    if (!block.battles.length) return [];
-    const groups = new Map<number, typeof block.battles>();
-    for (const battle of block.battles) {
-        const list = groups.get(battle.nation) ?? [];
-        list.push(battle);
-        groups.set(battle.nation, list);
-    }
-    return [...groups.entries()].map(([nation, battles]) => {
-        const key = "battle:" + block.day + ":" + nation;
-        const rows = battles.map((battle) => {
-            const multi = battle.roundsSeen > 1 ? ctx.text.cumulative : "";
-            const outcome = battle.breach && battle.outcome !== "captured"
-                ? OUTCOME_LABEL[battle.outcome] + " · " + ctx.text.breach
-                : OUTCOME_LABEL[battle.outcome];
-            const line = ctx.text.battleLine(escapeHtml(battle.province), battle.rounds);
-            return html`<li class="feed-battle-line">
-                <span>${rawHtml(line)}</span>
-                <span class="feed-loss-text">${multi}${ctx.text.attackLoss}<span class="feed-loss">${battle.attackLoss}</span> / ${ctx.text.defenseLoss}<span class="feed-loss">${battle.defenseLoss}</span></span>
-                <span class="feed-outcome">${outcome}</span>
-            </li>`;
+        const rows = entries.map((entry) => {
+            const rowParts = trustedParts({ text: entry.text });
+            const battle = entry.event?.battle;
+            if (!battle) return html`<li>${rowParts.text}</li>`;
+            const detailParts = trustedParts({
+                detail: ctx.text.battleDetail({
+                    attackLoss: battle.attackLoss,
+                    defenseLoss: battle.defenseLoss,
+                }),
+            });
+            return html`<li>${rowParts.text}<div class="feed-battle-detail">${detailParts.detail}</div></li>`;
         }).join("");
-        const summary = ctx.text.battleSummary(nationChip(ctx.state, nation, ctx.text), battles.length);
-        return html`<details class="feed-fold" data-key="${key}"${rawHtml(ctx.openKeys.has(key) ? " open" : "")}>
-            <summary>${rawHtml(summary)}</summary>
-            <ul class="feed-list">${rawHtml(rows)}</ul>
+        const summary = ctx.text.captureSummary(nationChip(ctx.state, nation, ctx.text), entries.length, tail);
+        const parts = trustedParts({
+            open: ctx.openKeys.has(key) ? " open" : "",
+            summary,
+            rows,
+        });
+        return html`<details class="feed-fold" data-key="${key}"${parts.open}>
+            <summary>${parts.summary}</summary>
+            <ul class="feed-list">${parts.rows}</ul>
         </details>`;
     });
-}
-
-function productionHtml(day: number, group: ProductionAgg, ctx: FeedRenderContext): UiPart {
-    const key = "prod:" + day + ":" + group.nation;
-    const parts: string[] = [];
-    if (group.train.size) parts.push(ctx.text.train(countText(group.train, ctx.text)));
-    if (group.buildStart.size) parts.push(ctx.text.buildStart(countText(group.buildStart, ctx.text), placesText(group.buildStartPlaces, ctx.text)));
-    if (group.buildDone.size) parts.push(ctx.text.buildDone(countText(group.buildDone, ctx.text), placesText(group.buildDonePlaces, ctx.text)));
-    if (group.deploy.size) parts.push(ctx.text.deploy(countText(group.deploy, ctx.text), placesText(group.deployPlaces, ctx.text)));
-    const rows = group.entries.map((entry) => html`<li>${rawHtml(entry.text)}</li>`).join("");
-    const chip = nationChip(ctx.state, group.nation, ctx.text);
-    return html`<details class="feed-prod" data-key="${key}"${rawHtml(ctx.openKeys.has(key) ? " open" : "")}>
-        <summary>${rawHtml(chip)}：${rawHtml(parts.join("；"))}</summary>
-        <ul class="feed-list">${rawHtml(rows)}</ul>
-    </details>`;
-}
-
-function productionGroups(block: DayBlock, ctx: FeedRenderContext): UiPart[] {
-    return block.production.map((group) => productionHtml(block.day, group, ctx));
 }
 
 function dayHtml(block: DayBlock, ctx: FeedRenderContext): UiPart {
     const season = ctx.day === block.day ? SEASONS[ctx.seasonIndex]?.name ?? "" : "";
-    const seasonPart = season ? rawHtml(html`<span>${season}</span>`) : "";
+    const seasonPart = season ? html`<span>${season}</span>` : "";
     const body = [
         ...block.stars.map((entry) => starHtml(entry)),
         ...captureGroups(block, ctx),
-        ...battleGroup(block, ctx),
-        ...productionGroups(block, ctx),
-        ...block.other.map((entry) => html`<div class="feed-other">${rawHtml(entry.text)}</div>`),
+        ...block.other.map((entry) => {
+            const rowParts = trustedParts({ text: entry.text });
+            return html`<div class="feed-other">${rowParts.text}</div>`;
+        }),
     ].join("");
+    const parts = trustedParts({ seasonPart, body });
     return html`<section class="feed-day">
-        <div class="feed-day-head"><span>D${block.day}</span>${seasonPart}</div>
-        ${rawHtml(body)}
+        <div class="feed-day-head"><span>D${block.day}</span>${parts.seasonPart}</div>
+        ${parts.body}
     </section>`;
 }
 
@@ -192,7 +140,8 @@ export function feedLiveView(highlights: readonly LogEntry[], state: GameState):
     const text = feedTexts();
     const items = highlights.map((entry) => highlightHtml(entry, state, text)).join("");
     if (!items) return { html: "" };
-    return { html: html`<div class="feed-highlights">${rawHtml(items)}</div>` };
+    const parts = trustedParts({ items });
+    return { html: html`<div class="feed-highlights">${parts.items}</div>` };
 }
 
 export interface FeedDetailViewContext {
@@ -210,13 +159,19 @@ export function feedDetailView(ctx: FeedDetailViewContext): UiView {
     const renderCtx: FeedRenderContext = {
         state: ctx.state, day: ctx.day, seasonIndex: ctx.seasonIndex, openKeys: ctx.openKeys, text,
     };
+    const globalItems = ctx.globals.map((entry) => {
+        const itemParts = trustedParts({ text: entry.text });
+        return html`<span class="feed-global-item">${itemParts.text}</span>`;
+    }).join("");
+    const pinnedParts = trustedParts({ items: globalItems });
     const pinned = ctx.globals.length
-        ? html`<div class="feed-global">${rawHtml(ctx.globals.map((entry) => html`<span class="feed-global-item">${rawHtml(entry.text)}</span>`).join(""))}</div>`
+        ? html`<div class="feed-global">${pinnedParts.items}</div>`
         : "";
     const body = ctx.days.length
         ? ctx.days.map((block) => dayHtml(block, renderCtx)).join("")
         : html`<p class="feed-empty">${text.empty}</p>`;
-    return { html: html`${rawHtml(pinned)}${rawHtml(body)}` };
+    const parts = trustedParts({ pinned, body });
+    return { html: html`${parts.pinned}${parts.body}` };
 }
 
 /**

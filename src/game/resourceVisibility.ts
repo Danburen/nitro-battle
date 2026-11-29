@@ -1,7 +1,6 @@
 /** Shared intel rules for how much of another nation's economy the player can see. */
 
 import { t } from "../i18n/index.ts";
-import { inSameAlliance } from "./access.ts";
 import { isAtWar } from "./diplomacy.ts";
 import type { ResourceRates } from "./economy.ts";
 import type { GameState } from "./types/state.ts";
@@ -26,7 +25,6 @@ const RESOURCE_LABEL: Readonly<Record<TradeResource | "politics", string>> = {
     get industry() { return t("game.resourceVisibility.industry"); },
     get raw() { return t("game.resourceVisibility.raw"); },
     get food() { return t("game.resourceVisibility.food"); },
-    get strategic() { return t("game.resourceVisibility.strategic"); },
     get politics() { return t("game.resourceVisibility.politics"); },
 };
 
@@ -38,7 +36,6 @@ export function tradeResourceRate(rates: ResourceRates, resource: TradeResource)
         case "industry": return rates.industryNet;
         case "raw": return rates.raw;
         case "food": return rates.food;
-        case "strategic": return rates.strategic;
     }
 }
 
@@ -59,9 +56,9 @@ function hasTradeAgreement(state: GameState, a: number, b: number): boolean {
 }
 
 /**
- * Visibility is a relation, not a difficulty slider: own data, allies, active
- * trade partners and trade-minded nations show exact figures. Enemies reveal
- * nothing; everyone else only sees a trend.
+ * Visibility is a relation, not a difficulty slider: own data, active trade
+ * partners and trade-minded nations show exact figures. Enemies reveal nothing;
+ * everyone else only sees a trend. Defense pacts do not share intelligence.
  */
 export function resourceVisibility(
     state: GameState, observerId: number, targetId: number, resource: TradeResource | "politics", net?: number,
@@ -74,7 +71,6 @@ export function resourceVisibility(
         return hidden("unknown", t("game.resourceVisibility.reason.war", { resource: RESOURCE_LABEL[resource] }));
     }
 
-    if (inSameAlliance(state, observerId, targetId)) return exact(t("game.resourceVisibility.reason.alliance"));
     if (hasTradeAgreement(state, observerId, targetId)) return exact(t("game.resourceVisibility.reason.trade"));
     if (target.tendency === "trader") return exact(t("game.resourceVisibility.reason.trader"));
 

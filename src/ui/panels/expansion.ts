@@ -1,20 +1,21 @@
 import type { GameEngine } from "../../game/engine.ts";
 import type { GameState } from "../../game/types/state.ts";
-import { CLAIM_COST, canCancelStateClaim, hasStateClaim } from "../../game/diplomacy.ts";
+import { claimCostOf, canCancelStateClaim, hasStateClaim } from "../../game/diplomacy.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import type { StateRegion } from "../../game/types/entities.ts";
-import { escapeGameText, game, html, rawHtml } from "../text.ts";
+import { escapeGameText, game, html } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
-import { gameHtml, scopedTexts } from "../view.ts";
+import { gameHtml, scopedTexts, trustedParts } from "../view.ts";
 import { t } from "../../i18n/index.ts";
 
 export interface ExpansionHooks {
     focus(stateId: number | null): void;
 }
 
-function expansionTexts() {
+function expansionTexts(state: GameState) {
+    const claimCost = claimCostOf(state, 0);
     const s = scopedTexts("panels.expansion.", {
         title: ["title"],
         helpTitle: ["helpTitle"],
@@ -48,19 +49,19 @@ function expansionTexts() {
     });
     return {
         ...s,
-        help: () => t("panels.expansion.help", { cost: CLAIM_COST }),
+        help: () => t("panels.expansion.help", { cost: claimCost }),
         statusManage: (adds: number, cancels: number) => t("panels.expansion.status.manage", { adds, cancels }),
         statusClaims: (count: number) => t("panels.expansion.status.claims", { count }),
         stagedAdds: (count: number) => t("panels.expansion.staged.adds", { count }),
         claimsMine: (count: number) => t("panels.expansion.claims.mine", { count }),
         claimsEmpty: () => t("panels.expansion.claims.empty"),
-        reasonStagedAdd: () => t("panels.expansion.reason.stagedAdd", { cost: CLAIM_COST }),
+        reasonStagedAdd: () => t("panels.expansion.reason.stagedAdd", { cost: claimCost }),
         focusDetails: (params: { owner: string; provinces: number; adjacency: string }) =>
             t("panels.expansion.focus.details", params),
-        cancelClaimTip: () => t("panels.expansion.action.cancelClaimTip", { cost: CLAIM_COST }),
-        cancelTip: () => t("panels.expansion.action.cancelTip", { cost: CLAIM_COST }),
+        cancelClaimTip: () => t("panels.expansion.action.cancelClaimTip", { cost: claimCost }),
+        cancelTip: () => t("panels.expansion.action.cancelTip", { cost: claimCost }),
         rowTip: (owner: string) => t("panels.expansion.row.tip", { owner }),
-        hintInsufficient: () => t("panels.expansion.hint.insufficient", { cost: CLAIM_COST }),
+        hintInsufficient: () => t("panels.expansion.hint.insufficient", { cost: claimCost }),
     };
 }
 type ExpansionTexts = ReturnType<typeof expansionTexts>;
@@ -73,17 +74,19 @@ function adjacent(state: GameState, region: StateRegion): boolean {
 function draftHint(state: GameState, region: StateRegion, ctx: ExpansionViewContext, text: ExpansionTexts): string {
     const owners = [...new Set(region.provinces.map((site) => state.provinces[site].legalOwner))]
         .filter((owner) => owner !== 0);
-    const available = state.nations[0].politicalPower + (ctx.stagedCancels.size - ctx.stagedAdds.size) * CLAIM_COST;
+    const claimCost = claimCostOf(state, 0);
+    const available = state.nations[0].politicalPower + (ctx.stagedCancels.size - ctx.stagedAdds.size) * claimCost;
     if (!owners.some((owner) => owner !== -1 && state.nations[owner] !== undefined)) return text.hintNoForeignLand;
     if (!adjacent(state, region) && !region.provinces.some((site) => state.provinces[site].coreNation === 0)) {
         return text.hintNotAdjacent;
     }
-    if (available < CLAIM_COST) return text.hintInsufficient();
+    if (available < claimCost) return text.hintInsufficient();
     return text.hintClickState;
 }
 
 function locateButton(region: StateRegion, text: ExpansionTexts): string {
-    return html`<button class="btn btn-outline btn-sm" data-action="claim-locate" data-state="${region.id}" data-exp-focus="locate-${region.id}" ${rawHtml(tooltipAttrs(text.actionLocate, text.actionLocateTip))}>${text.actionLocate}</button>`;
+    const parts = trustedParts({ tip: tooltipAttrs(text.actionLocate, text.actionLocateTip) });
+    return html`<button class="btn btn-outline btn-sm" data-action="claim-locate" data-state="${region.id}" data-exp-focus="locate-${region.id}" ${parts.tip}>${text.actionLocate}</button>`;
 }
 
 function focusedClaimHtml(state: GameState, region: StateRegion, ctx: ExpansionViewContext, text: ExpansionTexts): string {
@@ -104,11 +107,21 @@ function focusedClaimHtml(state: GameState, region: StateRegion, ctx: ExpansionV
     const draftLabel = stagedCancel ? text.draftUndoCancel : stagedAdd ? text.draftUndoAdd
         : claim ? text.draftMarkCancel : text.draftMarkAdd;
     const canStage = stagedCancel || stagedAdd || !claim || canCancelStateClaim(state, 0, region.id);
+    const draftDisabled = trustedParts({ disabled: canStage ? "" : " disabled" });
+    const cancelParts = trustedParts({
+        tip: tooltipAttrs(text.actionCancelClaim, escapeGameText(text.cancelClaimTip())),
+        disabled: state.winner === null && canCancelStateClaim(state, 0, region.id) ? "" : " disabled",
+    });
     const draftButton = ctx.managing
-        ? html`<button class="btn ${claim || stagedCancel ? "btn-outline btn-danger" : "btn-outline"}" data-action="claim-draft" data-state="${region.id}" data-exp-focus="draft-${region.id}" ${rawHtml(canStage ? "" : " disabled")}>${draftLabel}</button>`
-        : claim ? html`<button class="btn btn-outline btn-danger" data-action="claim-cancel" data-nation="0" data-state="${region.id}" data-exp-focus="cancel-${region.id}" ${rawHtml(tooltipAttrs(text.actionCancelClaim, escapeGameText(text.cancelClaimTip())))} ${rawHtml(state.winner === null && canCancelStateClaim(state, 0, region.id) ? "" : " disabled")}>${text.actionCancelClaim}</button>`
+        ? html`<button class="btn ${claim || stagedCancel ? "btn-outline btn-danger" : "btn-outline"}" data-action="claim-draft" data-state="${region.id}" data-exp-focus="draft-${region.id}" ${draftDisabled.disabled}>${draftLabel}</button>`
+        : claim ? html`<button class="btn btn-outline btn-danger" data-action="claim-cancel" data-nation="0" data-state="${region.id}" data-exp-focus="cancel-${region.id}" ${cancelParts.tip} ${cancelParts.disabled}>${text.actionCancelClaim}</button>`
             : "";
     const reasonRow = reason ? html`<p class="diplo-note">${reason}</p>` : "";
+    const parts = trustedParts({
+        reasonRow,
+        draftButton,
+        locate: locateButton(region, text),
+    });
     return html`<div class="claim-focused diplo-card" data-claim-row="${region.id}">
         <div class="diplo-head"><span class="nation-dot" style="--pc:${claim ? nationDisplayColor(state, 0) : "#8b949e"}"></span><span class="diplo-name">${region.name}</span><span class="status-pill ${claim || stagedAdd ? "ready" : "idle"}">${pill}</span></div>
         <p class="diplo-note">${text.focusDetails({
@@ -116,10 +129,10 @@ function focusedClaimHtml(state: GameState, region: StateRegion, ctx: ExpansionV
             provinces: region.provinces.length,
             adjacency: adjacent(state, region) ? text.adjacent : text.notAdjacent,
         })}</p>
-        ${rawHtml(reasonRow)}
+        ${parts.reasonRow}
         <div class="diplo-button-row">
-            ${rawHtml(draftButton)}
-            ${rawHtml(locateButton(region, text))}
+            ${parts.draftButton}
+            ${parts.locate}
         </div>
     </div>`;
 }
@@ -131,15 +144,23 @@ function claimRowHtml(state: GameState, region: StateRegion | undefined, ctx: Ex
     const ownerText = owners.map((owner) => state.nations[owner]?.name ?? text.ownerDead).join("、") || text.ownerSelf;
     const focused = ctx.focusedState === region.id;
     const pending = ctx.stagedCancels.has(region.id);
+    const draftDisabled = trustedParts({ disabled: canCancelStateClaim(state, 0, region.id) ? "" : " disabled" });
+    const cancelTipParts = trustedParts({ tip: tooltipAttrs(text.actionCancel, escapeGameText(text.cancelTip())) });
+    const actionDisabled = trustedParts({ disabled: state.winner === null && canCancelStateClaim(state, 0, region.id) ? "" : " disabled" });
     const cancelButton = ctx.managing
-        ? html`<button class="btn btn-outline${pending ? "" : " btn-danger"}" data-action="claim-draft" data-state="${region.id}" data-exp-focus="draft-${region.id}" ${rawHtml(canCancelStateClaim(state, 0, region.id) ? "" : " disabled")}>${pending ? text.draftUndo : text.draftMarkCancel}</button>`
-        : html`<button class="btn btn-outline btn-danger" data-action="claim-cancel" data-nation="0" data-state="${region.id}" data-exp-focus="cancel-${region.id}" ${rawHtml(tooltipAttrs(text.actionCancel, escapeGameText(text.cancelTip())))} ${rawHtml(state.winner === null && canCancelStateClaim(state, 0, region.id) ? "" : " disabled")}>${text.actionCancel}</button>`;
-    return html`<div class="claim-row${focused ? " focused" : ""}${pending ? " pending" : ""}" data-action="claim-focus" data-state="${region.id}" data-claim-row="${region.id}" data-exp-focus="claim-row-${region.id}" tabindex="0" role="button" ${rawHtml(tooltipAttrs(escapeGameText(region.name), escapeGameText(text.rowTip(ownerText))))}>
+        ? html`<button class="btn btn-outline${pending ? "" : " btn-danger"}" data-action="claim-draft" data-state="${region.id}" data-exp-focus="draft-${region.id}" ${draftDisabled.disabled}>${pending ? text.draftUndo : text.draftMarkCancel}</button>`
+        : html`<button class="btn btn-outline btn-danger" data-action="claim-cancel" data-nation="0" data-state="${region.id}" data-exp-focus="cancel-${region.id}" ${cancelTipParts.tip} ${actionDisabled.disabled}>${text.actionCancel}</button>`;
+    const parts = trustedParts({
+        tip: tooltipAttrs(escapeGameText(region.name), escapeGameText(text.rowTip(ownerText))),
+        cancel: cancelButton,
+        locate: locateButton(region, text),
+    });
+    return html`<div class="claim-row${focused ? " focused" : ""}${pending ? " pending" : ""}" data-action="claim-focus" data-state="${region.id}" data-claim-row="${region.id}" data-exp-focus="claim-row-${region.id}" tabindex="0" role="button" ${parts.tip}>
         <span class="nation-dot" style="--pc:${nationDisplayColor(state, 0)}"></span>
         <span class="claim-name">${region.name}</span>
         <span class="claim-owner">${ownerText}</span>
         <span class="claim-badge">${pending ? text.pillCancel : text.pillClaimed}</span>
-        ${rawHtml(cancelButton)}${rawHtml(locateButton(region, text))}
+        ${parts.cancel}${parts.locate}
     </div>`;
 }
 
@@ -148,12 +169,13 @@ function draftRowHtml(state: GameState, region: StateRegion | undefined, text: E
     const owners = [...new Set(region.provinces.map((site) => state.provinces[site].legalOwner))]
         .filter((owner) => owner !== 0);
     const ownerText = owners.map((owner) => state.nations[owner]?.name ?? text.ownerDead).join("、") || text.ownerSelf;
+    const parts = trustedParts({ locate: locateButton(region, text) });
     return html`<div class="claim-row pending">
         <span class="nation-dot" style="--pc:${nationDisplayColor(state, 0)}"></span>
         <span class="claim-name">${region.name}</span>
         <span class="claim-owner">${ownerText}</span>
         <span class="claim-badge">${text.pillAdd}</span>
-        <button class="btn btn-outline" data-action="claim-draft" data-state="${region.id}" data-exp-focus="draft-${region.id}">${text.draftUndo}</button>${rawHtml(locateButton(region, text))}
+        <button class="btn btn-outline" data-action="claim-draft" data-state="${region.id}" data-exp-focus="draft-${region.id}">${text.draftUndo}</button>${parts.locate}
     </div>`;
 }
 
@@ -168,7 +190,7 @@ export interface ExpansionViewContext {
 /** Pure view builder: claim list plus staged management rows. */
 export function expansionView(ctx: ExpansionViewContext): PanelView {
     const { state, managing, stagedAdds, stagedCancels, focusedState } = ctx;
-    const text = expansionTexts();
+    const text = expansionTexts(state);
     const player = state.nations[0];
     const mine = state.claims.filter((claim) => claim.nation === 0);
     const status = managing
@@ -185,6 +207,7 @@ export function expansionView(ctx: ExpansionViewContext): PanelView {
     const claims = mine.length
         ? mine.map((claim) => claimRowHtml(state, state.states[claim.stateId], ctx, text)).join("")
         : html`<p class="diplo-note">${text.claimsEmpty()}</p>`;
+    const parts = trustedParts({ ended, manageButton, focused, staged, claims });
 
     return {
         head: panelHead({
@@ -195,15 +218,15 @@ export function expansionView(ctx: ExpansionViewContext): PanelView {
         }),
         bodyClass: "diplo-body",
         focusAttr: "data-exp-focus",
-        body: html`${rawHtml(ended)}
+        body: html`${parts.ended}
             <div class="claim-manage-bar">
-                ${rawHtml(manageButton)}
+                ${parts.manageButton}
                 <span class="claim-manage-hint">${managing ? text.manageHintExit : text.manageHintEnter}</span>
             </div>
-            ${rawHtml(focused)}
-            ${rawHtml(staged)}
+            ${parts.focused}
+            ${parts.staged}
             <div class="deploy-queue-head">${text.claimsMine(mine.length)}</div>
-            ${rawHtml(claims)}`,
+            ${parts.claims}`,
     };
 }
 
@@ -283,16 +306,17 @@ export class ExpansionPanel {
             this.render();
             return { ok: true, message: t("panels.expansion.toast.undoCancel", { name: region.name }) };
         }
+        const claimCost = claimCostOf(state, 0);
         if (hasStateClaim(state, 0, stateId)) {
             if (!canCancelStateClaim(state, 0, stateId)) {
                 return { ok: false, message: t("panels.expansion.toast.warCancel") };
             }
             this.stagedCancels.add(stateId);
             this.render();
-            return { ok: true, message: t("panels.expansion.toast.markCancel", { name: region.name, cost: CLAIM_COST }) };
+            return { ok: true, message: t("panels.expansion.toast.markCancel", { name: region.name, cost: claimCost }) };
         }
-        const available = state.nations[0].politicalPower + (this.stagedCancels.size - this.stagedAdds.size) * CLAIM_COST;
-        if (available < CLAIM_COST) return { ok: false, message: t("panels.expansion.toast.insufficient", { cost: CLAIM_COST }) };
+        const available = state.nations[0].politicalPower + (this.stagedCancels.size - this.stagedAdds.size) * claimCost;
+        if (available < claimCost) return { ok: false, message: t("panels.expansion.toast.insufficient", { cost: claimCost }) };
         const owners = [...new Set(region.provinces.map((site) => state.provinces[site].legalOwner))];
         if (!owners.some((owner) => owner !== 0 && owner !== -1 && state.nations[owner] !== undefined)) {
             return { ok: false, message: t("panels.expansion.toast.noForeignLand", { name: region.name }) };
@@ -302,7 +326,7 @@ export class ExpansionPanel {
         }
         this.stagedAdds.add(stateId);
         this.render();
-        return { ok: true, message: t("panels.expansion.toast.markAdd", { name: region.name, cost: CLAIM_COST }) };
+        return { ok: true, message: t("panels.expansion.toast.markAdd", { name: region.name, cost: claimCost }) };
     }
 
     focusFromMap(stateId: number): void {

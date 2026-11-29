@@ -31,7 +31,6 @@
     --full-stack: #f5c451;
     --resource-raw: #c9a227;
     --resource-food: #8fd46a;
-    --resource-strategic: #e07a9c;
     --text-keyword: #c5d1df;
     --relation-friendly: #7ee787;
     --relation-neutral: #e3b341;
@@ -47,7 +46,6 @@
 .game-text--construction { color: var(--resource-construction); }
 .game-text--raw { color: var(--resource-raw); }
 .game-text--food { color: var(--resource-food); }
-.game-text--strategic { color: var(--resource-strategic); }
 .game-text--keyword { color: var(--text-keyword); }
 .game-text--friendly { color: var(--relation-friendly); }
 .game-text--neutral { color: var(--relation-neutral); }

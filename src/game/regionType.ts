@@ -12,9 +12,17 @@ export type RegionType =
     | "developedCity"
     | "metropolis";
 
-export const REGION_TYPES: readonly RegionType[] = [
-    "remoteRural", "developedRural", "remoteCity", "developedCity", "metropolis",
-];
+/** Terrain-art density: plain land, isolated homestead, town, city or capital. */
+export type TerrainCity = "none" | "settlement" | "city" | "capital";
+
+/** Settlement density used by both the intel thumbnail and the map terrain art. */
+export function terrainCityOf(
+    province: Pick<Province, "hasSettlement" | "isCity" | "isCapital">,
+): TerrainCity {
+    if (province.isCapital) return "capital";
+    if (province.isCity) return "city";
+    return province.hasSettlement ? "settlement" : "none";
+}
 
 /**
  * Settlement form from the province's population and city status. Population is

@@ -120,15 +120,13 @@ function checkOpening(state: GameState): void {
             assert.equal(provinces[army.province].owner, nation.id);
             assert.equal(army.org, START_ORG);
             assert.ok(army.regiments.every((regiment) => regiment.hp === MAX_HP));
-            assert.equal(army.moved, false);
-            assert.equal(army.acted, false);
         }
     }
     assert.equal(provinces.filter((province) => province.isCapital).length, nations.length);
     assert.equal(state.day, 1);
     assert.equal(state.seasonIndex, 0);
     assert.ok(state.war.every((row) => row.every((atWar) => !atWar)));
-    assert.deepEqual([state.battles, state.construction, state.deployments], [[], [], []]);
+    assert.deepEqual([state.construction, state.defensePacts, state.diplomaticRequests], [[], [], []]);
     assert.ok(state.supply && !state.supplyDirty);
     assert.ok([...state.supply.level].every(Number.isFinite));
     assert.equal(new Set([...provinces, ...states].map((entry) => entry.name)).size, provinces.length + states.length);

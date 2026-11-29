@@ -51,7 +51,6 @@ export const TEXT_TERMS = {
     industry: { label: "工业", tone: "industry", icon: "industry", compare: "atLeast" },
     raw: { label: "原料", tone: "raw", icon: "raw", compare: "atLeast" },
     food: { label: "粮食", tone: "food", icon: "food", compare: "atLeast" },
-    strategic: { label: "战略资源", tone: "strategic", icon: "strategic", compare: "atLeast" },
     politics: { label: "政治点", tone: "politics", icon: "politics", compare: "atLeast" },
     politicalPower: { label: "政治点", tone: "politics", icon: "politics", compare: "atLeast" },
     stability: { label: "稳定度", tone: "stability", icon: "stability", compare: "atLeast" },
@@ -150,11 +149,11 @@ export function escapeHtml(value: string): string {
 
 /** Escapes every character that carries meaning in game-text source. */
 export function escapeGameText(value: string): string {
-    return value.replace(/[\\\[\]:~@]/g, (char) => `\\${char}`);
+    return value.replace(/(\\|\[|\]|:|~|@)/g, (char) => `\\${char}`);
 }
 
 export function unescapeGameText(value: string): string {
-    return value.replace(/\\([\\\[\]:~@])/g, "$1");
+    return value.replace(/\\(\\|\[|\]|:|~|@)/g, "$1");
 }
 
 /** Whole-person counts for hover/detail text, compacted past four digits: 25,000 → 25 K. */

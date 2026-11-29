@@ -1,4 +1,5 @@
-import { escapeHtml, iconMaskStyle, setGameHtml } from "./text.ts";
+import { escapeHtml, html, iconMaskStyle } from "./text.ts";
+import { renderUiView, trustedParts } from "./view.ts";
 
 export interface LegendIcon {
     /** External SVG name in `public/assets/icons/`. */
@@ -30,14 +31,19 @@ export interface LegendSpec {
 function markerHtml(item: LegendItem): string {
     if (item.icons?.length) {
         const glyphs = item.icons
-            .map((icon) => `<span class="resource-icon" ${iconMaskStyle(icon.name, escapeHtml(icon.color))}></span>`)
+            .map((icon) => {
+                const iconParts = trustedParts({ style: iconMaskStyle(icon.name, escapeHtml(icon.color)) });
+                return html`<span class="resource-icon" ${iconParts.style}></span>`;
+            })
             .join("");
-        return `<span class="map-legend-icons" aria-hidden="true">${glyphs}</span>`;
+        const parts = trustedParts({ glyphs });
+        return html`<span class="map-legend-icons" aria-hidden="true">${parts.glyphs}</span>`;
     }
     const style = item.overlay
         ? ` style="--legend-fill:${escapeHtml(item.overlay)}"`
         : item.color && !item.ring ? ` style="background:${escapeHtml(item.color)}"` : "";
-    return `<i class="${item.pulse ? "pulse" : ""}${item.ring ? "ring" : ""}${item.overlay ? " claimed" : ""}"${style}></i>`;
+    const parts = trustedParts({ style });
+    return html`<i class="${item.pulse ? "pulse" : ""}${item.ring ? "ring" : ""}${item.overlay ? " claimed" : ""}"${parts.style}></i>`;
 }
 
 /** Simple map legend on the left edge; showed only while a panel-driven map render mode is active. */
@@ -55,15 +61,20 @@ export class MapLegend {
         this.signature = signature;
         if (!spec) {
             this.el.classList.add("hidden");
-            setGameHtml(this.el, "");
+            renderUiView(this.el, { html: "" });
             return;
         }
-        const items = spec.items
-            .map((item) => `<span class="map-legend-item">${markerHtml(item)}<span class="map-legend-label">${escapeHtml(item.label)}</span></span>`)
-            .join("");
-        setGameHtml(this.el, `<div class="map-legend-head">${escapeHtml(spec.title)}</div>
-            <div class="map-legend-items">${items}</div>
-            ${spec.note ? `<p class="map-legend-note">${spec.note}</p>` : ""}`);
+        const items = spec.items.map((item) => {
+            const parts = trustedParts({ marker: markerHtml(item) });
+            return html`<span class="map-legend-item">${parts.marker}<span class="map-legend-label">${item.label}</span></span>`;
+        }).join("");
+        const note = spec.note ? html`<p class="map-legend-note">${spec.note}</p>` : "";
+        const parts = trustedParts({ items, note });
+        renderUiView(this.el, {
+            html: html`<div class="map-legend-head">${spec.title}</div>
+                <div class="map-legend-items">${parts.items}</div>
+                ${parts.note}`,
+        });
         this.el.classList.remove("hidden");
     }
 }

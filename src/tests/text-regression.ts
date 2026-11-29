@@ -4,10 +4,6 @@ import test from "node:test";
 import { chipToken, escapeGameText, escapeHtml, game, RELATION_COLORS, renderGameMarkup, renderGameText, setGameHtml, setGameText, TEXT_TERMS } from "../ui/text.ts";
 import type { RelationTone, TextKey } from "../ui/text.ts";
 import { tooltipAttrs } from "../ui/tooltip.ts";
-import { garrisonRelation } from "../ui/common.ts";
-import { setWar } from "../game/diplomacy.ts";
-import { NEUTRAL } from "../game/types/world.ts";
-import type { GameState } from "../game/types/state.ts";
 
 /** CSS assertions span the split style package and the per-component stylesheets. */
 function readStyles(): string {
@@ -32,30 +28,6 @@ for (const key of Object.keys(TEXT_TERMS) as TextKey[]) {
         assert.equal(renderGameText(game`[[${key}]]`), `<span class="game-text ${style}">${term.label}</span>`);
     });
 }
-
-test("garrison relations follow player ownership and current peace or war", () => {
-    const state = {
-        day: 1,
-        war: Array.from({ length: 3 }, () => [false, false, false]),
-        warSince: Array.from({ length: 3 }, () => [-1, -1, -1]),
-        truce: Array.from({ length: 3 }, () => [-1, -1, -1]),
-        peaceOffers: [],
-    } as unknown as GameState;
-    assert.equal(garrisonRelation(state, 0), "friendly");
-    assert.equal(garrisonRelation(state, NEUTRAL), "neutral");
-    assert.equal(garrisonRelation(state, 1), "neutral");
-    setWar(state, 1, 2, true);
-    assert.equal(garrisonRelation(state, 1), "neutral", "foreign wars do not make a nation hostile to the player");
-    setWar(state, 1, 0, true);
-    assert.equal(garrisonRelation(state, 1), "hostile");
-    assert.equal(garrisonRelation(state, 2), "neutral");
-    assert.equal(garrisonRelation(state, 0), "friendly");
-    assert.equal(garrisonRelation(state, NEUTRAL), "neutral");
-    setWar(state, 0, 1, false);
-    assert.equal(garrisonRelation(state, 1), "neutral", "peace updates the same state without a cached relation");
-    setWar(state, 0, 1, true);
-    assert.equal(garrisonRelation(state, 1), "hostile");
-});
 
 test("relation tokens name garrisons explicitly without changing generic garrison semantics", () => {
     const labels: Record<RelationTone, string> = { friendly: "友方", neutral: "中立", hostile: "敌方" };
@@ -121,11 +93,15 @@ test("current-value tokens resolve through an injected read-only resolver", () =
 });
 
 test("unknown, malformed, nested and nonfinite tokens remain literal", () => {
-    for (const source of ["[[unknown]]", "[[constructor]]", "[[__proto__]]", "[[funds", "[[ funds ]]", "[[funds:[[industry]]]]",
-        "[[funds:1:pos:extra:extra]]", "[[@BAD:funds]]", "[[funds:1:abc]]", "[[icon:unknown]]", "[[label:funds:extra]]",
+    for (const source of ["[[constructor]]", "[[__proto__]]", "[[funds", "[[ funds ]]", "[[funds:[[industry]]]]",
+        "[[funds:1:pos:extra:extra]]", "[[@BAD:funds]]", "[[funds:1:abc]]", "[[icon:bogus]]", "[[label:funds:extra]]",
         `[[funds:${"9".repeat(400)}]]`]) {
         assert.equal(renderGameText(source), escapeHtml(source));
         assert.equal(renderGameText(source, "plain"), source);
+    }
+    for (const source of ["[[unknown]]", "[[icon:unknown]]"]) {
+        assert.equal(renderGameText(source), '<span class="game-text game-text--plain">未知</span>');
+        assert.equal(renderGameText(source, "plain"), "未知");
     }
 });
 

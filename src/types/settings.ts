@@ -5,6 +5,7 @@
  */
 
 import { t } from "../i18n/index.ts";
+import type { AITendencyId } from "../game/ai/types.ts";
 
 export type MapSizeId = "small" | "standard" | "large";
 
@@ -49,4 +50,6 @@ export interface GameSettings {
     readonly terrain?: TerrainTuning;
     /** Optional start compensation: weaker/smaller nations get extra farms and infrastructure. */
     readonly balanceNations?: boolean;
+    /** Player temperament at setup; generated nations still get a seeded deck. */
+    readonly playerTendency?: AITendencyId;
 }

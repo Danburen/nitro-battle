@@ -45,7 +45,7 @@ export default defineConfig([
     },
   },
   {
-    files: ["electron/**/*.mjs", "scripts/**/*.mjs"],
+    files: ["electron/**/*.mjs", "scripts/**/*.mjs", "scripts/**/*.ts"],
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",

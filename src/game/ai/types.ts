@@ -20,15 +20,11 @@ export type AIAction =
 
 /** One of the fixed AI temperaments; generated once and kept with the nation. */
 export type AITendencyId =
-    | "pacifist"
-    | "defensive"
-    | "bully"
-    | "opportunist"
-    | "hegemon"
+    | "steward"
+    | "balanced"
+    | "expansionist"
     | "trader"
-    | "ideologue"
-    | "isolated"
-    | "militarist";
+    | "cooperative";
 
 /**
  * Five 1–5 axes. They never change the rules; they only shift decision
@@ -45,7 +41,7 @@ export interface AITendencyProfile {
     readonly defense: number;
     /** 夺取领土、建立势力范围的欲望。 */
     readonly expansion: number;
-    /** 寻求盟友、外交妥协的意愿。 */
+    /** 寻求互防协定、外交妥协的意愿。 */
     readonly alliance: number;
     /** 对长期战争、军备竞赛与冲突升级的接受程度。 */
     readonly warTolerance: number;

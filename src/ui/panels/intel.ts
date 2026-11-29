@@ -3,7 +3,7 @@ import type { GameState } from "../../game/types/state.ts";
 import { isAtWar } from "../../game/diplomacy.ts";
 import { infrastructureBuildMultiplier, infrastructureLevel, infrastructureMoveMultiplier, infrastructureOutputMultiplier, infrastructureSupplyBonus, occupationGrowth, provinceBuildingCapacity, provinceDefense, provinceFundsIncome, provinceResourceOutput, resourceYieldMultiplier, stateBuildingCapacity } from "../../game/economy.ts";
 import { supplyLevel } from "../../game/supply.ts";
-import { regionTypeOf } from "../../game/regionType.ts";
+import { regionTypeOf, terrainCityOf } from "../../game/regionType.ts";
 import type { RegionType } from "../../game/regionType.ts";
 import { armyAt, entryCost, regimentHp } from "../../game/rules.ts";
 import { BUILDING_PROFILES, INFRASTRUCTURE_MAX, PROVINCE_BUILDING_KINDS, STATE_BUILDING_KINDS } from "../../game/types/building.ts";
@@ -12,13 +12,14 @@ import type { BuildingKind } from "../../game/types/building.ts";
 import type { Province } from "../../game/types/entities.ts";
 import { BIOME_ZH, ownerColor, ownerName } from "../common.ts";
 import { BIOME_PROFILES } from "../../game/terrain/biome.ts";
-import { escapeGameText, game, gameText, html, iconMaskStyle, rawHtml, signClass } from "../text.ts";
+import type { Biome } from "../../game/terrain/biome.ts";
+import { escapeGameText, game, gameText, html, iconMaskStyle, signClass } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { paintTerrainThumbs } from "../terrainThumb.ts";
 import { tendencyBadge } from "../tendency.ts";
-import { scopedTexts } from "../view.ts";
+import { scopedTexts, trustedParts } from "../view.ts";
 import { t } from "../../i18n/index.ts";
 
 function intelTexts() {
@@ -81,7 +82,7 @@ function intelTexts() {
         supplyValue: (percent: number, level: string) => t("panels.intel.supply.value", { percent, level }),
         modifiersTitle: (name: string) => t("panels.intel.modifiers.title", { name }),
         modifiersDeposits: (params: {
-            raw: number; rawOutput: string; strategic: number; strategicOutput: string; foodOutput: string;
+            raw: number; rawOutput: string; foodOutput: string;
             infrastructure: number; yield: string; occupation: string;
         }) => t("panels.intel.modifiers.deposits", params),
         modifiersBody: (params: {
@@ -111,18 +112,19 @@ function regionLabel(text: IntelTexts, type: RegionType): string {
 }
 
 /** Static pseudo-3D terrain thumbnail; its corner info carries the terrain modifiers. */
-function terrainViewHtml(state: GameState, province: Province, biome: number, text: IntelTexts): string {
+function terrainViewHtml(state: GameState, province: Province, biome: Biome, text: IntelTexts): string {
     const name = BIOME_ZH[biome] ?? BIOME_PROFILES[biome].name;
     const defense = provinceDefense(state, province);
     const cityBonus = province.isCapital ? (province.isCity ? 0.15 : 0.4) : province.isCity ? 0.25 : 0;
     const defenseLine = cityBonus > 0
         ? text.tagDefenseCity((defense - cityBonus).toFixed(2), cityBonus.toFixed(2), defense.toFixed(2))
         : text.tagDefense(defense.toFixed(2));
-    const city = province.isCapital ? "capital" : province.isCity ? "city" : province.hasSettlement ? "settlement" : "none";
+    const city = terrainCityOf(province);
     const body = [defenseLine, text.tagIncome(`+${Math.round(provinceFundsIncome(province) * 10) / 10}`)].join("\n");
+    const parts = trustedParts({ tip: tooltipAttrs(name, body) });
     return html`<div class="intel-terrain-view">
         <canvas class="intel-terrain-canvas" width="96" height="64" data-terrain-thumb="${biome}" data-terrain-site="${province.site}" data-terrain-city="${city}" role="img" aria-label="${name}"></canvas>
-        <button type="button" class="intel-help intel-info intel-terrain-info" aria-label="${name}" data-focus-key="province-${province.site}-terrain" ${rawHtml(tooltipAttrs(name, body))}>i</button>
+        <button type="button" class="intel-help intel-info intel-terrain-info" aria-label="${name}" data-focus-key="province-${province.site}-terrain" ${parts.tip}>i</button>
     </div>`;
 }
 
@@ -137,7 +139,6 @@ function modifiersHtml(state: GameState, province: Province, text: IntelTexts): 
     const output = provinceResourceOutput(state, province);
     const deposits = text.modifiersDeposits({
         raw: province.deposits.raw, rawOutput: output.raw.toFixed(2),
-        strategic: province.deposits.strategic, strategicOutput: output.strategic.toFixed(2),
         foodOutput: (output.food + output.farmFood).toFixed(2),
         infrastructure: output.infrastructure,
         yield: resourceYieldMultiplier(output.infrastructure).toFixed(2),
@@ -148,7 +149,8 @@ function modifiersHtml(state: GameState, province: Province, text: IntelTexts): 
         effects: text.infrastructureEffects(infrastructure), applicability, deposits,
     });
     const label = gameText(title, "plain", null);
-    return html`<button type="button" class="intel-help intel-modifiers" aria-label="${label}" data-focus-key="province-${province.site}-modifiers" ${rawHtml(tooltipAttrs(title, body))}>${text.modifiersButton}</button>`;
+    const parts = trustedParts({ tip: tooltipAttrs(title, body) });
+    return html`<button type="button" class="intel-help intel-modifiers" aria-label="${label}" data-focus-key="province-${province.site}-modifiers" ${parts.tip}>${text.modifiersButton}</button>`;
 }
 
 function buildingCardHtml(kind: BuildingKind, built: number, limit: number, pending: number, focusKey: string, text: IntelTexts, detail = ""): string {
@@ -163,9 +165,14 @@ function buildingCardHtml(kind: BuildingKind, built: number, limit: number, pend
         detail: detail ? `\n${detail}` : "",
     });
     const label = gameText(`${title}：${body}`, "plain", null);
-    return html`<span class="intel-building-card${pending > 0 ? " pending" : ""}" tabindex="0" role="img" aria-label="${label}" data-focus-key="${focusKey}" ${rawHtml(tooltipAttrs(title, body))}>
-        <span class="building-icon" aria-hidden="true" ${rawHtml(iconMaskStyle(profile.icon))}></span>
-        <span class="intel-building-count">${rawHtml(countHtml)}</span>
+    const parts = trustedParts({
+        tip: tooltipAttrs(title, body),
+        icon: iconMaskStyle(profile.icon),
+        count: countHtml,
+    });
+    return html`<span class="intel-building-card${pending > 0 ? " pending" : ""}" tabindex="0" role="img" aria-label="${label}" data-focus-key="${focusKey}" ${parts.tip}>
+        <span class="building-icon" aria-hidden="true" ${parts.icon}></span>
+        <span class="intel-building-count">${parts.count}</span>
     </span>`;
 }
 
@@ -176,9 +183,10 @@ function provinceBuildingsHtml(state: GameState, province: Province, text: Intel
         const effects = kind === "fort" ? text.fortEffects : text.supplyZoneEffects;
         return buildingCardHtml(kind, built, limit, pending, `province-${province.site}-${kind}`, text, effects);
     }).join("");
+    const parts = trustedParts({ buildings });
     return html`<div class="state-section province-facilities">
         <div class="deploy-head"><span>${text.facilitiesTitle(province.name)}</span></div>
-        <div class="intel-building-cards">${rawHtml(buildings)}</div>
+        <div class="intel-building-cards">${parts.buildings}</div>
     </div>`;
 }
 
@@ -195,18 +203,22 @@ function stateSectionHtml(state: GameState, province: Province, text: IntelTexts
             : kind === "infrastructure" ? text.stateMultiplier(text.infrastructureEffects(built)) : "";
         return buildingCardHtml(kind, built, limit, pending, `state-${region.id}-${kind}`, text, detail);
     }).join("");
-    const tendencyRow = center.owner > 0 ? html`<div class="kv-row"><dt>${text.fieldTendency}</dt><dd>${rawHtml(tendencyBadge(state.nations[center.owner], state))}</dd></div>` : "";
+    const badge = center.owner > 0 ? trustedParts({ badge: tendencyBadge(state.nations[center.owner], state) }) : null;
+    const tendencyRow = badge
+        ? html`<div class="kv-row"><dt>${text.fieldTendency}</dt><dd>${badge.badge}</dd></div>`
+        : "";
     const constructionButton = center.owner === 0 || province.owner === 0
         ? html`<button class="btn btn-sm" data-action="open-construction">${text.stateGoConstruction}</button>` : "";
+    const parts = trustedParts({ tendencyRow, buildings, constructionButton });
     return html`<div class="state-section">
         <div class="deploy-head"><span class="intel-state-heading"><span>${text.stateHeading}</span><span>${region.name}</span></span></div>
         <dl class="kv">
             <div class="kv-row"><dt>${text.fieldStateCenter}</dt><dd>${center.name} · ${ownerName(state, center.owner)}</dd></div>
             <div class="kv-row"><dt>${text.fieldControl}</dt><dd>${text.stateControlValue(`${controlled}/${capacity}`)}</dd></div>
-            ${rawHtml(tendencyRow)}
+            ${parts.tendencyRow}
         </dl>
-        <div class="intel-building-cards">${rawHtml(buildings)}</div>
-        ${rawHtml(constructionButton)}
+        <div class="intel-building-cards">${parts.buildings}</div>
+        ${parts.constructionButton}
     </div>`;
 }
 
@@ -236,11 +248,12 @@ export function intelView(ctx: IntelViewContext): PanelView {
         const modifiers = modifiersHtml(state, province, text);
         const stateSection = stateSectionHtml(state, province, text);
         const facilities = provinceBuildingsHtml(state, province, text);
+        const parts = trustedParts({ modifiers, stateSection, facilities });
         return {
             head: panelHead({ title: text.stateTitle, help, extras: ownerPill }),
             body: html`<div class="prov-title">${region.name}<span class="prov-kind">${text.provinceCount(region.provinces.length)}</span></div>
-                <div class="intel-selection"><span>${text.stateSelection(province.name, ownerName(state, province.owner), ownerName(state, province.legalOwner))}</span>${rawHtml(modifiers)}</div>
-                ${rawHtml(stateSection)}${rawHtml(facilities)}`,
+                <div class="intel-selection"><span>${text.stateSelection(province.name, ownerName(state, province.owner), ownerName(state, province.legalOwner))}</span>${parts.modifiers}</div>
+                ${parts.stateSection}${parts.facilities}`,
         };
     }
 
@@ -267,30 +280,44 @@ export function intelView(ctx: IntelViewContext): PanelView {
     </div>` : "";
     const warTag = province.owner !== NEUTRAL && province.owner !== 0
         ? html`<span class="tag">${isAtWar(state, 0, province.owner) ? text.war : text.peace}</span>` : "";
-    const tendencyRow = province.owner > 0 ? html`<div class="kv-row"><dt>${text.fieldTendency}</dt><dd>${rawHtml(tendencyBadge(state.nations[province.owner], state))}</dd></div>` : "";
+    const badge = province.owner > 0 ? trustedParts({ badge: tendencyBadge(state.nations[province.owner], state) }) : null;
+    const tendencyRow = badge
+        ? html`<div class="kv-row"><dt>${text.fieldTendency}</dt><dd>${badge.badge}</dd></div>`
+        : "";
     const modifiers = modifiersHtml(state, province, text);
     const stateSection = stateSectionHtml(state, province, text);
     const facilities = provinceBuildingsHtml(state, province, text);
+    const parts = trustedParts({
+        terrain: terrainViewHtml(state, province, biome, text),
+        supplyTip: tooltipAttrs(text.supplyLevelTitle, text.supplyTip),
+        warTag,
+        modifiers,
+        tendencyRow,
+        occupationRow,
+        presence,
+        stateSection,
+        facilities,
+    });
 
     return {
         head: panelHead({ title: text.provinceTitle, help, extras: ownerPill }),
         body: html`<div class="prov-title">${province.name}<span class="prov-kind">${kindLabel}</span></div>
             <div class="tag-row">
-                ${rawHtml(terrainViewHtml(state, province, biome, text))}
+                ${parts.terrain}
                 <span class="tag">${BIOME_ZH[biome] ?? profile.name}</span>
-                <span class="tag supply-${supplyClass}" ${rawHtml(tooltipAttrs(text.supplyLevelTitle, text.supplyTip))}>${text.supplyValue(Math.round(supply * 100), supplyText)}</span>
-                ${rawHtml(warTag)}
-                ${rawHtml(modifiers)}
+                <span class="tag supply-${supplyClass}" ${parts.supplyTip}>${text.supplyValue(Math.round(supply * 100), supplyText)}</span>
+                ${parts.warTag}
+                ${parts.modifiers}
             </div>
             <dl class="kv">
                 <div class="kv-row"><dt>${text.fieldController}</dt><dd>${ownerName(state, province.owner)}</dd></div>
                 <div class="kv-row"><dt>${text.fieldLegalOwner}</dt><dd>${ownerName(state, province.legalOwner)}</dd></div>
-                ${rawHtml(tendencyRow)}
-                ${rawHtml(occupationRow)}
+                ${parts.tendencyRow}
+                ${parts.occupationRow}
                 <div class="kv-row"><dt>${text.fieldEntryCost}</dt><dd>${state.terrain.passable[site] ? entryCost(state, site).toFixed(2) : text.impassable}</dd></div>
                 <div class="kv-row"><dt>${text.fieldWeather}</dt><dd>${snowText}</dd></div>
             </dl>
-            ${rawHtml(presence)}${rawHtml(stateSection)}${rawHtml(facilities)}`,
+            ${parts.presence}${parts.stateSection}${parts.facilities}`,
     };
 }
 

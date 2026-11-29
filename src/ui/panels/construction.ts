@@ -4,11 +4,11 @@ import { canBuild, canBuildProvince, constructionPlan, factoryTotals, provinceBu
 import { BUILDING_PROFILES, PROVINCE_BUILDING_KINDS, STATE_BUILDING_KINDS } from "../../game/types/building.ts";
 import type { BuildingKind, ConstructionOrder } from "../../game/types/building.ts";
 import { t } from "../../i18n/index.ts";
-import { escapeGameText, game, html, iconMaskStyle, rawHtml, setGameHtml, setGameText } from "../text.ts";
+import { escapeGameText, game, html, iconMaskStyle, setGameText } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
-import { gameHtml, scopedTexts } from "../view.ts";
+import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../view.ts";
 
 type FactoryTotals = ReturnType<typeof factoryTotals>;
 type Capacity = { readonly built: number; readonly pending: number; readonly used: number; readonly limit: number } | null;
@@ -91,7 +91,8 @@ function constructionTexts() {
 type ConstructionTexts = ReturnType<typeof constructionTexts>;
 
 function icon(kind: BuildingKind): string {
-    return `<span class="building-icon" aria-hidden="true" ${iconMaskStyle(BUILDING_PROFILES[kind].icon)}></span>`;
+    const parts = trustedParts({ style: iconMaskStyle(BUILDING_PROFILES[kind].icon) });
+    return html`<span class="building-icon" aria-hidden="true" ${parts.style}></span>`;
 }
 
 function buildButton(state: GameState, kind: BuildingKind, selected: number | null, selectedKind: BuildingKind | null, text: ConstructionTexts): string {
@@ -124,7 +125,8 @@ function buildButton(state: GameState, kind: BuildingKind, selected: number | nu
     });
     const selectable = state.winner === null;
     const selectedNow = selectedKind === kind;
-    return html`<button class="construction-icon${selectable ? "" : " unavailable"}${selectedNow ? " selected" : ""}" data-action="construction-kind" data-kind="${kind}" data-focus-key="build-${kind}" aria-label="${text.buildSelect(profile.name)}" aria-disabled="${!selectable}" aria-pressed="${selectedNow}" ${rawHtml(tooltipAttrs(profile.name, body))}>${rawHtml(icon(kind))}<span class="construction-icon-name">${profile.name}</span></button>`;
+    const parts = trustedParts({ tip: tooltipAttrs(profile.name, body), icon: icon(kind) });
+    return html`<button class="construction-icon${selectable ? "" : " unavailable"}${selectedNow ? " selected" : ""}" data-action="construction-kind" data-kind="${kind}" data-focus-key="build-${kind}" aria-label="${text.buildSelect(profile.name)}" aria-disabled="${!selectable}" aria-pressed="${selectedNow}" ${parts.tip}>${parts.icon}<span class="construction-icon-name">${profile.name}</span></button>`;
 }
 
 function orderHtml(state: GameState, order: ConstructionOrder, index: number, count: number, allocation: Allocation, text: ConstructionTexts): string {
@@ -133,7 +135,7 @@ function orderHtml(state: GameState, order: ConstructionOrder, index: number, co
     const place = profile.scope === "state" ? state.states[province.stateId].name : province.name;
     const progress = Math.max(0, Math.min(100, (1 - order.remainingPoints / profile.constructionPoints) * 100));
     const etaText = text.etaText(allocation.eta);
-    const eta = rawHtml(gameHtml(game`[[turn:${allocation.eta}]]`));
+    const etaHtml = gameHtml(game`[[turn:${allocation.eta}]]`);
     const details = text.orderDetails({
         scope: text.area(profile.scope === "province"),
         place: escapeGameText(place),
@@ -145,17 +147,27 @@ function orderHtml(state: GameState, order: ConstructionOrder, index: number, co
         desc: profile.desc,
     });
     const finished = state.winner !== null;
-    const rate = allocation.factories
-        ? rawHtml(gameHtml(`[[construction:${allocation.pointsPerTurn.toFixed(2)}]]/[[turn]]`))
-        : text.orderWaiting;
+    const rateHtml = gameHtml(`[[construction:${allocation.pointsPerTurn.toFixed(2)}]]/[[turn]]`);
     const cells = Array.from({ length: 5 }, (_, i) => `<i class="${i < allocation.factories ? "filled" : ""}"></i>`).join("");
     const upDisabled = finished || index === 0 ? " disabled" : "";
     const downDisabled = finished || index === count - 1 ? " disabled" : "";
     const cancelDisabled = finished ? " disabled" : "";
-    return html`<div class="construction-order" role="listitem" draggable="${!finished}" data-order-id="${order.id}" ${rawHtml(tooltipAttrs(profile.name, details))}>
-        <div class="queue-line"><span class="queue-grip" aria-hidden="true">⠿</span><span class="queue-kind">${rawHtml(icon(order.kind))}</span><button class="queue-place" data-action="construction-jump" data-site="${order.site}" data-mode="${profile.scope}" data-focus-key="jump-${order.id}"><b>${profile.name}</b><span>${place}</span></button><div class="queue-factories" role="img" aria-label="${text.factoriesLabel(allocation.factories)}"><span class="factory-cell-bar" aria-hidden="true">${rawHtml(cells)}</span>${rawHtml(icon("factory"))}</div></div>
+    const parts = trustedParts({
+        tip: tooltipAttrs(profile.name, details),
+        kindIcon: icon(order.kind),
+        cells,
+        factoryIcon: icon("factory"),
+        eta: etaHtml,
+        rateHtml,
+        upDisabled,
+        downDisabled,
+        cancelDisabled,
+    });
+    const view = { rate: allocation.factories ? parts.rateHtml : text.orderWaiting };
+    return html`<div class="construction-order" role="listitem" draggable="${!finished}" data-order-id="${order.id}" ${parts.tip}>
+        <div class="queue-line"><span class="queue-grip" aria-hidden="true">⠿</span><span class="queue-kind">${parts.kindIcon}</span><button class="queue-place" data-action="construction-jump" data-site="${order.site}" data-mode="${profile.scope}" data-focus-key="jump-${order.id}"><b>${profile.name}</b><span>${place}</span></button><div class="queue-factories" role="img" aria-label="${text.factoriesLabel(allocation.factories)}"><span class="factory-cell-bar" aria-hidden="true">${parts.cells}</span>${parts.factoryIcon}</div></div>
         <div class="queue-progress" role="progressbar" aria-label="${text.progressLabel(profile.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}"><i style="width:${progress}%"></i></div>
-        <div class="queue-footer"><span>${rate} · ${eta}</span><div class="queue-actions"><button data-queue-move="up" data-order="${order.id}" data-focus-key="up-${order.id}" aria-label="${text.moveUp(profile.name)}" ${rawHtml(upDisabled)}>↑</button><button data-queue-move="down" data-order="${order.id}" data-focus-key="down-${order.id}" aria-label="${text.moveDown(profile.name)}" ${rawHtml(downDisabled)}>↓</button><button data-action="build-cancel" data-order="${order.id}" aria-label="${text.cancel(profile.name, place)}" ${rawHtml(cancelDisabled)}>×</button></div></div>
+        <div class="queue-footer"><span>${view.rate} · ${parts.eta}</span><div class="queue-actions"><button data-queue-move="up" data-order="${order.id}" data-focus-key="up-${order.id}" aria-label="${text.moveUp(profile.name)}" ${parts.upDisabled}>↑</button><button data-queue-move="down" data-order="${order.id}" data-focus-key="down-${order.id}" aria-label="${text.moveDown(profile.name)}" ${parts.downDisabled}>↓</button><button data-action="build-cancel" data-order="${order.id}" aria-label="${text.cancel(profile.name, place)}" ${parts.cancelDisabled}>×</button></div></div>
     </div>`;
 }
 
@@ -168,24 +180,26 @@ export interface ConstructionViewContext {
 /** Pure view builder: factory allocation, building picker and construction queue. */
 export function constructionView(ctx: ConstructionViewContext): PanelView {
     const text = constructionTexts();
-    const { state, scope, selectedKind } = ctx;
+    const { state, selectedKind } = ctx;
     const totals = factoryTotals(state, 0);
     const queue = state.construction.filter((order) => order.nation === 0);
     const allocations = constructionPlan(state, 0);
     const assigned = allocations.reduce((sum, entry) => sum + entry.factories, 0);
-    const local = scope === "province";
-    const area = text.area(local);
 
     const iconButtons = (list: readonly BuildingKind[]): string =>
         list.map((kind) => buildButton(state, kind, state.selected, selectedKind, text)).join("");
+    const iconParts = trustedParts({
+        provinceIcons: iconButtons(PROVINCE_BUILDING_KINDS),
+        stateIcons: iconButtons(STATE_BUILDING_KINDS),
+    });
     const buildings = html`<div class="construction-picker" aria-label="${text.buildStep}">
         <section class="construction-group">
             <h3 class="construction-group-head">${text.tabsProvince}</h3>
-            <div class="construction-icons" role="group" aria-label="${text.pick(text.area(true))}">${rawHtml(iconButtons(PROVINCE_BUILDING_KINDS))}</div>
+            <div class="construction-icons" role="group" aria-label="${text.pick(text.area(true))}">${iconParts.provinceIcons}</div>
         </section>
         <section class="construction-group">
             <h3 class="construction-group-head">${text.tabsState}</h3>
-            <div class="construction-icons" role="group" aria-label="${text.pick(text.area(false))}">${rawHtml(iconButtons(STATE_BUILDING_KINDS))}</div>
+            <div class="construction-icons" role="group" aria-label="${text.pick(text.area(false))}">${iconParts.stateIcons}</div>
         </section>
     </div>`;
     const orderRows = queue.map((order, index) =>
@@ -194,6 +208,7 @@ export function constructionView(ctx: ConstructionViewContext): PanelView {
     const warning = state.winner !== null
         ? html`<div class="empty-hint">${text.ended}</div>`
         : totals.idle === 0 ? html`<p class="construction-warning">${text.noIdle}</p>` : "";
+    const parts = trustedParts({ buildings, orders, warning });
 
     const head = panelHead({
         title: text.title,
@@ -209,12 +224,12 @@ export function constructionView(ctx: ConstructionViewContext): PanelView {
             <div data-factory-host></div>
             <p class="micro-hint">${text.factoryHint}</p>
         </section>
-        <div id="construction-buildings">${rawHtml(buildings)}</div>
+        <div id="construction-buildings">${parts.buildings}</div>
         <section class="construction-section construction-queue">
             <div class="deploy-head"><span>${text.queueTitle}</span><span>${assigned} / ${totals.idle} ${text.queueIdleLabel}</span></div>
             <p class="micro-hint">${text.queueHint}</p>
-            ${rawHtml(warning)}
-            <div class="construction-orders" role="list" aria-label="${text.listLabel}">${rawHtml(orders)}<div class="queue-end" data-drop-end>${text.dropEnd}</div></div>
+            ${parts.warning}
+            <div class="construction-orders" role="list" aria-label="${text.listLabel}">${parts.orders}<div class="queue-end" data-drop-end>${text.dropEnd}</div></div>
         </section>`,
     };
 }
@@ -247,12 +262,12 @@ export class ConstructionPanel {
         this.allocation.id = "factory-allocation";
         this.allocation.setAttribute("role", "group");
         this.allocation.setAttribute("aria-label", text.allocationLabel);
-        setGameHtml(this.allocation, html`<button type="button" class="factory-step" data-factory-step="-1" aria-label="${text.addIdle}">−</button>
+        renderUiView(this.allocation, { html: html`<button type="button" class="factory-step" data-factory-step="-1" aria-label="${text.addIdle}">−</button>
             <div class="factory-dial">
                 <div class="factory-totals"><span>${"[[production]]"} <b data-factory-prod>0</b></span><span>${"[[idle]]"} <b data-factory-idle>0</b></span></div>
                 <input id="factory-production" type="range" min="0" max="0" value="0" step="1" data-focus-key="factory-production" aria-label="${text.productionCount}" />
             </div>
-            <button type="button" class="factory-step" data-factory-step="1" aria-label="${text.addProduction}">+</button>`);
+            <button type="button" class="factory-step" data-factory-step="1" aria-label="${text.addProduction}">+</button>` });
         this.production = this.allocation.querySelector<HTMLInputElement>("input")!;
         this.allocation.addEventListener("wheel", this.onAllocationWheel, { passive: false });
         this.allocation.addEventListener("click", this.onAllocationClick);

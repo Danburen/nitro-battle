@@ -4,12 +4,12 @@ import type { VoronoiGraph } from "../terrain/voronoi/index.ts";
 import type { GameSettings } from "../../types/settings.ts";
 import type { ConstructionOrder } from "./building.ts";
 import type {
-    Alliance, DiplomaticAction, DiplomaticRequest, DiplomaticRequestKind, StateClaim, War,
+    DefensePact, DiplomaticAction, DiplomaticRequest, DiplomaticRequestKind, StateClaim, War,
 } from "./diplomacy.ts";
 import type { SupplyMap } from "./economy.ts";
 import type { Nation, Province, StateRegion } from "./entities.ts";
 import type { GameStats, LogEntry } from "./log.ts";
-import type { Army, DeploymentOrder } from "./organization.ts";
+import type { Army } from "./organization.ts";
 import type { TradeAgreement } from "./trade.ts";
 
 export interface GameState {
@@ -22,7 +22,6 @@ export interface GameState {
     readonly armies: Map<number, Army>;
     /** province site -> army id stationed there, or null. One army per province. */
     readonly armyAt: (number | null)[];
-    readonly deployments: DeploymentOrder[];
     readonly construction: ConstructionOrder[];
     supply: SupplyMap | null;
     supplyDirty: boolean;
@@ -38,24 +37,23 @@ export interface GameState {
     readonly claims: StateClaim[];
     readonly diplomaticActions: DiplomaticAction[];
     readonly wars: War[];
-    readonly alliances: Alliance[];
+    readonly defensePacts: DefensePact[];
     readonly diplomaticRequests: DiplomaticRequest[];
     /** Signed recurring trade treaties; fixed-only deals settle at signing and never appear here. */
     readonly tradeAgreements: TradeAgreement[];
     nextTradeId: number;
-    /** Symmetric rejection cooldown matrix for alliance invitations; -1 when free. */
-    readonly allianceCooldown: number[][];
+    /** Symmetric rejection cooldown matrix for defense pacts; -1 when free. */
+    readonly defensePactCooldown: number[][];
     /** Per request kind, symmetric player-to-nation rejection cooldowns; -1 when free. */
     readonly requestCooldown: Record<DiplomaticRequestKind, number[][]>;
     nextDiplomaticActionId: number;
-    nextAllianceId: number;
+    nextDefensePactId: number;
     nextRequestId: number;
     readonly log: LogEntry[];
     /** null while playing; nation id of winner, or -1 when the player lost. */
     winner: number | null;
     nextArmyId: number;
     nextRegimentId: number;
-    nextDeploymentId: number;
     nextConstructionId: number;
     readonly stats: GameStats;
 }

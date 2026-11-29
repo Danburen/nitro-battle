@@ -1,13 +1,13 @@
 /**
  * Standalone place-name pool generator.
- *   node src/tools/gen-names.ts [--seed N] [--count N] [--culture ID|all] [--terrain CLASS|all] [--out FILE]
+ *   node scripts/gen-names.ts [--seed N] [--count N] [--culture ID|all] [--terrain CLASS|all] [--out FILE]
  * Prints sample names per culture/terrain, or writes a JSON pool with --out.
  */
 import { writeFileSync } from "node:fs";
-import { LCGRandom } from "./LCGRandom.ts";
-import { t } from "../i18n/index.ts";
-import { CULTURES, NameGenerator, TERRAIN_CLASSES } from "../game/generator/names.ts";
-import type { TerrainClass } from "../game/generator/names.ts";
+import { LCGRandom } from "../src/utils/LCGRandom.ts";
+import { t } from "../src/i18n/index.ts";
+import { CULTURES, NameGenerator, TERRAIN_CLASSES } from "../src/game/generator/names.ts";
+import type { TerrainClass } from "../src/game/generator/names.ts";
 
 function argValue(flag: string, fallback: string): string {
     const index = process.argv.indexOf(flag);

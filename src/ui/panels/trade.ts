@@ -16,14 +16,14 @@ import type { DiplomaticDecision } from "../../game/types/decision.ts";
 import type { TradeCadence, TradeKind, TradeOffer, TradeResource, TradeTransfer } from "../../game/types/trade.ts";
 import {
     compactNumber, escapeGameText, escapeHtml, game, gameText, html, iconMaskStyle,
-    rawHtml, setGameHtml, signedCompact,
+    signedCompact,
 } from "../text.ts";
 import { tooltipAttrs } from "../tooltip.ts";
 import type { UIDispatchData } from "../context.ts";
 import { panelHead, PanelShell, richHelpButton } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
-import { gameHtml, scopedTexts } from "../view.ts";
+import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../view.ts";
 import {
     TRADE_KIND_LABEL, cadenceLabel, cadenceToken, proposalCooldownTip,
     resourceNames, tradeResourceLabel, tradeResourceOption, tradeStatusTooltipAttrs,
@@ -56,7 +56,7 @@ const KIND_ICON: Readonly<Record<TradeKind, string>> = {
     aid: "trade",
 };
 
-const RESOURCE_ORDER: readonly TradeResource[] = ["funds", "manpower", "industry", "raw", "food", "strategic"];
+const RESOURCE_ORDER: readonly TradeResource[] = ["funds", "manpower", "industry", "raw", "food"];
 const CADENCES: readonly TradeCadence[] = ["monthly", "fixed"];
 const KINDS: readonly TradeKind[] = ["exchange", "purchase", "mercenary", "aid"];
 
@@ -125,7 +125,7 @@ function defaultAmountOf(resource: TradeResource): number {
 }
 
 function maxOf(resource: TradeResource): number {
-    if (resource === "raw" || resource === "food" || resource === "strategic") return RESOURCE_CAPS[resource];
+    if (resource === "raw" || resource === "food") return RESOURCE_CAPS[resource];
     return 9999;
 }
 
@@ -178,13 +178,15 @@ function routeSideHtml(
             ? ""
             : `role="img" aria-label="${escapeHtml(`${resourceLabel} · ${visibility.label}`)}"`;
         const tip = tooltipAttrs(`${resourceLabel} · ${visibility.label}`, visibility.reason);
-        return html`<span class="trade-route-token" ${rawHtml(accessible)} ${rawHtml(tip)}>${rawHtml(value)}</span>`;
+        const parts = trustedParts({ accessible, tip, value });
+        return html`<span class="trade-route-token" ${parts.accessible} ${parts.tip}>${parts.value}</span>`;
     }).join("");
     const flag = nationFlagHtmlFor(state, nationId, 18);
     const name = html`<span class="trade-route-name">${nation.name}</span>`;
     const head = isSelf ? `${flag}${name}${tokens}` : `${tokens}${name}${flag}`;
     const sideClass = isSelf ? "trade-route-side--self" : "trade-route-side--target";
-    return html`<span class="trade-route-side ${sideClass}">${rawHtml(head)}</span>`;
+    const parts = trustedParts({ head });
+    return html`<span class="trade-route-side ${sideClass}">${parts.head}</span>`;
 }
 
 function treatiesHtml(state: GameState, text: TradeTexts): string {
@@ -199,26 +201,40 @@ function treatiesHtml(state: GameState, text: TradeTexts): string {
         const outgoing = agreement.from === 0 ? agreement.give : agreement.receive;
         const incoming = agreement.from === 0 ? agreement.receive : agreement.give;
         const remaining = tradeRemainingDays(state, agreement);
+        const view = {
+            days: text.treatyRemaining(remaining),
+            note: text.treatyNote(),
+        };
+        const transfers = trustedParts({
+            outgoing: transferList(outgoing, "out"),
+            incoming: transferList(incoming, "in"),
+        });
         const giveSide = outgoing.length
-            ? html`<div class="trade-treaty-side"><span class="trade-side-label">${text.sideGive}</span>${rawHtml(transferList(outgoing, "out"))}</div>`
+            ? html`<div class="trade-treaty-side"><span class="trade-side-label">${text.sideGive}</span>${transfers.outgoing}</div>`
             : "";
         const receiveSide = incoming.length
-            ? html`<div class="trade-treaty-side"><span class="trade-side-label">${text.sideReceive}</span>${rawHtml(transferList(incoming, "in"))}</div>`
+            ? html`<div class="trade-treaty-side"><span class="trade-side-label">${text.sideReceive}</span>${transfers.incoming}</div>`
             : "";
+        const parts = trustedParts({
+            flag: nationFlagHtmlFor(state, partnerId, 20),
+            giveSide,
+            receiveSide,
+        });
         return html`<details class="trade-treaty">
             <summary>
-                ${rawHtml(nationFlagHtmlFor(state, partnerId, 20))}
+                ${parts.flag}
                 <span class="trade-treaty-name">${partner.name}</span>
                 <span class="trade-treaty-kind">${TRADE_KIND_LABEL[agreement.kind]}</span>
-                <span class="trade-treaty-days">${text.treatyRemaining(remaining)}</span>
+                <span class="trade-treaty-days">${view.days}</span>
             </summary>
             <div class="trade-treaty-body">
-                ${rawHtml(giveSide)}${rawHtml(receiveSide)}
-                <p class="trade-treaty-note">${text.treatyNote()}</p>
+                ${parts.giveSide}${parts.receiveSide}
+                <p class="trade-treaty-note">${view.note}</p>
             </div>
         </details>`;
     }).join("");
-    return html`<div class="trade-treaties"><div class="trade-section-head">${text.treatiesTitle}</div>${rawHtml(rows)}</div>`;
+    const parts = trustedParts({ rows });
+    return html`<div class="trade-treaties"><div class="trade-section-head">${text.treatiesTitle}</div>${parts.rows}</div>`;
 }
 
 function swatchesHtml(state: GameState, target: number | null, text: TradeTexts): string {
@@ -233,10 +249,16 @@ function swatchesHtml(state: GameState, target: number | null, text: TradeTexts)
             war ? text.statusWarTip : status,
         );
         const color = nationDisplayColor(state, nation.id);
+        const label = `${nation.name}${text.swatchStatus(status)}`;
+        const parts = trustedParts({
+            nameTip: tooltipAttrs(escapeGameText(nation.name), ""),
+            tip,
+            flag: nationFlagHtmlFor(state, nation.id, 22),
+        });
         return html`<button type="button" class="diplo-swatch trade-swatch${selected ? " selected" : ""}${nation.alive ? "" : " dead"}${war ? " war" : ""}${truce ? " truce" : ""}${treaty ? " treaty" : ""}" role="tab" aria-selected="${selected}"
-            aria-label="${`${nation.name}${text.swatchStatus(status)}`}" style="--pc:${color}"
+            aria-label="${label}" style="--pc:${color}"
             data-action="trade-target" data-nation="${nation.id}"
-            ${rawHtml(tooltipAttrs(escapeGameText(nation.name), ""))} ${rawHtml(tip)}>${rawHtml(nationFlagHtmlFor(state, nation.id, 22))}</button>`;
+            ${parts.nameTip} ${parts.tip}>${parts.flag}</button>`;
     }).join("");
 }
 
@@ -250,29 +272,47 @@ function resourceTableHtml(state: GameState, nationId: number, text: TradeTexts)
         const net = tradeResourceRate(rates, resource);
         const visibility = resourceVisibility(state, 0, nationId, resource, net);
         const tip = tooltipAttrs(text.resourceIntel(visibility.label), visibility.reason);
+        const parts = trustedParts({
+            label: tradeResourceLabel(resource),
+            tip,
+            token: visibilityToken(visibility.mode),
+            stock: game`[[${resource}:${nation[resource]}]]`,
+            netValue: game`[[${resource}:${signedCompact(net)}]]`,
+        });
+        const view = { cap: cap === null ? "" : ` / ${compactNumber(cap)}` };
         if (visibility.mode !== "exact") {
             return html`<div class="trade-res-row">
-                <span class="trade-res-name">${rawHtml(tradeResourceLabel(resource))}</span>
-                <span class="trade-res-stock" ${rawHtml(tip)}>—</span>
-                <span class="trade-res-net trade-res-net--${visibility.mode}" ${rawHtml(tip)}>${rawHtml(visibilityToken(visibility.mode))}</span>
+                <span class="trade-res-name">${parts.label}</span>
+                <span class="trade-res-stock" ${parts.tip}>—</span>
+                <span class="trade-res-net trade-res-net--${visibility.mode}" ${parts.tip}>${parts.token}</span>
             </div>`;
         }
         const tone = net > 0.05 ? " pos" : net < -0.05 ? " neg" : "";
-        return html`<div class="trade-res-row" ${rawHtml(tip)}>
-            <span class="trade-res-name">${rawHtml(tradeResourceLabel(resource))}</span>
-            <span class="trade-res-stock">${rawHtml(game`[[${resource}:${nation[resource]}]]`)}${cap === null ? "" : ` / ${compactNumber(cap)}`}</span>
-            <span class="trade-res-net${tone}">${rawHtml(game`[[${resource}:${signedCompact(net)}]]`)}</span>
+        return html`<div class="trade-res-row" ${parts.tip}>
+            <span class="trade-res-name">${parts.label}</span>
+            <span class="trade-res-stock">${parts.stock}${view.cap}</span>
+            <span class="trade-res-net${tone}">${parts.netValue}</span>
         </div>`;
     }).join("");
+    const view = {
+        noteClass: politicsVisibility.mode === "exact" ? "" : ` trade-res-net--${politicsVisibility.mode}`,
+    };
+    const parts = trustedParts({
+        rows,
+        icon: iconMaskStyle("politics"),
+        tip: politicsTip,
+        stock: politicsVisibility.mode === "exact"
+            ? gameText(`[[politics:${nation.politicalPower}]]`) : "—",
+        note: politicsVisibility.mode === "exact"
+            ? html`${text.resourceNotTradable}` : visibilityToken(politicsVisibility.mode),
+    });
     return html`<div class="trade-res-table">
         <div class="trade-res-row trade-res-head"><span>${text.colResource}</span><span>${text.colStock}</span><span>${text.colNet}</span></div>
-        ${rawHtml(rows)}
+        ${parts.rows}
         <div class="trade-res-row trade-res-politics">
-            <span class="trade-res-name"><span class="game-text game-text--politics">${text.resourcePolitics}</span><span class="resource-icon" aria-hidden="true" ${rawHtml(iconMaskStyle("politics"))}></span></span>
-            <span class="trade-res-stock" ${rawHtml(politicsTip)}>${politicsVisibility.mode === "exact"
-                ? rawHtml(gameText(`[[politics:${nation.politicalPower}]]`)) : "—"}</span>
-            <span class="trade-res-note${politicsVisibility.mode === "exact" ? "" : ` trade-res-net--${politicsVisibility.mode}`}" ${rawHtml(politicsTip)}>${politicsVisibility.mode === "exact"
-                ? text.resourceNotTradable : rawHtml(visibilityToken(politicsVisibility.mode))}</span>
+            <span class="trade-res-name"><span class="game-text game-text--politics">${text.resourcePolitics}</span><span class="resource-icon" aria-hidden="true" ${parts.icon}></span></span>
+            <span class="trade-res-stock" ${parts.tip}>${parts.stock}</span>
+            <span class="trade-res-note${view.noteClass}" ${parts.tip}>${parts.note}</span>
         </div>
     </div>`;
 }
@@ -289,18 +329,29 @@ function nationHtml(state: GameState, nationId: number, text: TradeTexts): strin
     const blockedAttr = cooldown > 0 && !blocked ? 'aria-disabled="true"' : blocked ? "disabled" : "";
     const actions = KINDS.map((kind) => {
         const reason = cooldown > 0 ? proposalCooldownTip(cooldown) : blocked || kindTip(kind, text);
-        return html`<button type="button" class="btn btn-outline trade-action${cooldown > 0 ? " cooldown" : ""}" data-action="trade-open" data-kind="${kind}" ${rawHtml(blockedAttr)}
-            ${rawHtml(tooltipAttrs(`${TRADE_KIND_LABEL[kind]}${blockedAttr ? text.unavailable : ""}`, reason))}>
-            <span class="icon-glyph" aria-hidden="true" ${rawHtml(iconMaskStyle(KIND_ICON[kind]))}></span>${TRADE_KIND_LABEL[kind]}</button>`;
+        const parts = trustedParts({
+            blocked: blockedAttr,
+            tip: tooltipAttrs(`${TRADE_KIND_LABEL[kind]}${blockedAttr ? text.unavailable : ""}`, reason),
+            icon: iconMaskStyle(KIND_ICON[kind]),
+        });
+        return html`<button type="button" class="btn btn-outline trade-action${cooldown > 0 ? " cooldown" : ""}" data-action="trade-open" data-kind="${kind}" ${parts.blocked}
+            ${parts.tip}>
+            <span class="icon-glyph" aria-hidden="true" ${parts.icon}></span>${TRADE_KIND_LABEL[kind]}</button>`;
     }).join("");
+    const view = { note: text.nationNote(tendencyProfileOf(nation.tendency).name) };
+    const parts = trustedParts({
+        flag: nationFlagHtmlFor(state, nationId, 26),
+        table: resourceTableHtml(state, nationId, text),
+        actions,
+    });
     return html`<div class="diplo-row trade-card" data-trade-card="${nationId}">
-        <div class="diplo-head">${rawHtml(nationFlagHtmlFor(state, nationId, 26))}
+        <div class="diplo-head">${parts.flag}
             <span class="diplo-name">${nation.name}</span>
             <span class="status-pill ${!nation.alive ? "dead" : atWar ? "war" : "idle"}">${status}</span></div>
-        ${rawHtml(resourceTableHtml(state, nationId, text))}
-        <p class="diplo-note">${text.nationNote(tendencyProfileOf(nation.tendency).name)}</p>
+        ${parts.table}
+        <p class="diplo-note">${view.note}</p>
         <div class="diplo-actions-head">${text.actionsTitle}</div>
-        <div class="trade-actions">${rawHtml(actions)}</div>
+        <div class="trade-actions">${parts.actions}</div>
     </div>`;
 }
 
@@ -314,6 +365,11 @@ export function tradeView(ctx: TradeViewContext): PanelView {
     const { state, target } = ctx;
     const text = tradeTexts();
     const player = state.nations[0];
+    const parts = trustedParts({
+        treaties: treatiesHtml(state, text),
+        swatches: swatchesHtml(state, target, text),
+        nation: target !== null ? nationHtml(state, target, text) : html`<p class="diplo-note">${text.noPartners}</p>`,
+    });
     return {
         head: panelHead({
             title: text.title,
@@ -321,9 +377,9 @@ export function tradeView(ctx: TradeViewContext): PanelView {
             status: gameHtml(game`[[funds:${Math.floor(player.funds)}]]`),
         }),
         bodyClass: "trade-body",
-        body: html`${rawHtml(treatiesHtml(state, text))}
-            <div class="diplo-swatches" role="tablist" aria-label="${text.targetsLabel}">${rawHtml(swatchesHtml(state, target, text))}</div>
-            ${target !== null ? rawHtml(nationHtml(state, target, text)) : html`<p class="diplo-note">${text.noPartners}</p>`}`,
+        body: html`${parts.treaties}
+            <div class="diplo-swatches" role="tablist" aria-label="${text.targetsLabel}">${parts.swatches}</div>
+            ${parts.nation}`,
     };
 }
 
@@ -430,7 +486,7 @@ export class TradePanel {
         this.draft = { kind, give: [], receive: [], days: TRADE_AGREEMENT_DAYS };
         const scrim = document.createElement("div");
         scrim.className = "diplo-menu-scrim";
-        setGameHtml(scrim, `<div class="diplo-menu trade-menu" role="dialog" aria-label="${TRADE_KIND_LABEL[kind]}" tabindex="-1"></div>`);
+        renderUiView(scrim, { html: html`<div class="diplo-menu trade-menu" role="dialog" aria-label="${TRADE_KIND_LABEL[kind]}" tabindex="-1"></div>` });
         this.hud.appendChild(scrim);
         this.scrim = scrim;
         scrim.addEventListener("click", this.onBuilderClick);
@@ -478,7 +534,7 @@ export class TradePanel {
         const treaty = hasTreaty(state, targetId);
         const tendency = tendencyProfileOf(target.tendency).name;
         const statusTip = tradeStatusTooltipHtml(treaty, tendency, decision, t("panels.trade.confirmHint"));
-        const builderText = {
+        const text = {
             cannotSubmit: t("panels.trade.cannotSubmit"),
             durationTitle: t("panels.trade.duration.title"),
             durationTip: t("panels.trade.duration.tipBody", { cadence: cadenceLabel("monthly"), days }),
@@ -496,43 +552,64 @@ export class TradePanel {
             confirmTip: t("panels.trade.confirmTip", { target: targetName, kind: TRADE_KIND_LABEL[draft.kind] }),
             confirm: t("panels.trade.confirm"),
         };
-
+        const view = {
+            kindLabel: TRADE_KIND_LABEL[draft.kind],
+            targetName: target.name,
+            issue,
+            sidesClass: gives ? "" : " single",
+            confirmClass: cooldown > 0 ? " cooldown" : "",
+        };
+        const durationParts = trustedParts({
+            issueTip: tooltipAttrs(text.cannotSubmit, issue ?? ""),
+            controlTip: tooltipAttrs(text.durationTitle, text.durationTip),
+            decreaseTip: tooltipAttrs(text.durationDecrease, text.durationDecreaseTip),
+            increaseTip: tooltipAttrs(text.durationIncrease, text.durationIncreaseTip),
+        });
         const duration = issue
-            ? `<span class="trade-builder-issue bad" ${tooltipAttrs(builderText.cannotSubmit, issue)}>${escapeHtml(issue)}</span>`
-            : game`<div class="trade-duration-control" ${tooltipAttrs(builderText.durationTitle, builderText.durationTip)}>
-                <span>${builderText.durationLabel}</span>
-                <button type="button" data-days-step="-1" aria-label="${builderText.durationDecrease}" ${tooltipAttrs(builderText.durationDecrease, builderText.durationDecreaseTip)}>−</button>
-                <b>${builderText.durationValue}</b>
-                <button type="button" data-days-step="1" aria-label="${builderText.durationIncrease}" ${tooltipAttrs(builderText.durationIncrease, builderText.durationIncreaseTip)}>+</button>
+            ? html`<span class="trade-builder-issue bad" ${durationParts.issueTip}>${view.issue}</span>`
+            : html`<div class="trade-duration-control" ${durationParts.controlTip}>
+                <span>${text.durationLabel}</span>
+                <button type="button" data-days-step="-1" aria-label="${text.durationDecrease}" ${durationParts.decreaseTip}>−</button>
+                <b>${text.durationValue}</b>
+                <button type="button" data-days-step="1" aria-label="${text.durationIncrease}" ${durationParts.increaseTip}>+</button>
             </div>`;
 
-        const header = `<div class="diplo-menu-head">
-            <span class="trade-menu-title">${TRADE_KIND_LABEL[draft.kind]} · ${escapeHtml(target.name)}${
-                richHelpButton(builderText.kindHelp, statusTip, builderText.treatyHelpTitle)
-            }</span>
-            <button type="button" class="diplo-menu-x" data-builder-close aria-label="${builderText.builderClose}">×</button>
+        const parts = trustedParts({
+            help: richHelpButton(text.kindHelp, statusTip, text.treatyHelpTitle),
+            giveRoute: routeSideHtml(state, 0, "give", draft.kind, false),
+            receiveRoute: routeSideHtml(state, targetId, "receive", draft.kind, true),
+            giveSide: gives ? this.sideHtml("give") : "",
+            link: gives ? '<span class="trade-builder-link" aria-hidden="true">⇄</span>' : "",
+            receiveSide: this.sideHtml("receive"),
+            duration,
+            cancelTip: tooltipAttrs(text.cancel, text.cancelTip),
+            confirmBlocked: issue ? (cooldown > 0 ? 'aria-disabled="true"' : "disabled") : "",
+            confirmTip: issue
+                ? tooltipAttrs(text.cannotSubmit, issue)
+                : tradeStatusTooltipAttrs(treaty, tendency, decision, text.confirmTip),
+        });
+        const header = html`<div class="diplo-menu-head">
+            <span class="trade-menu-title">${view.kindLabel} · ${view.targetName}${parts.help}</span>
+            <button type="button" class="diplo-menu-x" data-builder-close aria-label="${text.builderClose}">×</button>
         </div>
         <div class="trade-builder-route">
-            ${routeSideHtml(state, 0, "give", draft.kind, false)}
-            ${routeSideHtml(state, targetId, "receive", draft.kind, true)}
+            ${parts.giveRoute}
+            ${parts.receiveRoute}
         </div>
-        <div class="trade-builder-sides${gives ? "" : " single"}">
-            ${gives ? this.sideHtml("give") : ""}
-            ${gives ? '<span class="trade-builder-link" aria-hidden="true">⇄</span>' : ""}
-            ${this.sideHtml("receive")}
+        <div class="trade-builder-sides${view.sidesClass}">
+            ${parts.giveSide}
+            ${parts.link}
+            ${parts.receiveSide}
         </div>`;
-        const confirmBlocked = issue ? (cooldown > 0 ? 'aria-disabled="true"' : "disabled") : "";
-        const confirmTip = issue
-            ? tooltipAttrs(builderText.cannotSubmit, issue)
-            : tradeStatusTooltipAttrs(treaty, tendency, decision, builderText.confirmTip);
-        const foot = `<div class="diplo-menu-foot trade-builder-foot">
-            <div class="trade-builder-status">${duration}</div>
+        const foot = html`<div class="diplo-menu-foot trade-builder-foot">
+            <div class="trade-builder-status">${parts.duration}</div>
             <div class="trade-builder-actions">
-                <button type="button" class="btn" data-builder-close ${tooltipAttrs(builderText.cancel, builderText.cancelTip)}>${builderText.cancel}</button>
-                <button type="button" class="btn btn-primary${cooldown > 0 ? " cooldown" : ""}" data-builder-confirm ${confirmBlocked} ${confirmTip}>${builderText.confirm}</button>
+                <button type="button" class="btn" data-builder-close ${parts.cancelTip}>${text.cancel}</button>
+                <button type="button" class="btn btn-primary${view.confirmClass}" data-builder-confirm ${parts.confirmBlocked} ${parts.confirmTip}>${text.confirm}</button>
             </div>
         </div>`;
-        setGameHtml(card, `${header}${foot}`);
+        const cardParts = trustedParts({ header, foot });
+        renderUiView(card, { html: html`${cardParts.header}${cardParts.foot}` });
     }
 
     private sideHtml(side: "give" | "receive"): string {
@@ -558,37 +635,54 @@ export class TradePanel {
                 .filter((resource) => !rows.some((entry) => entry.resource === resource));
             const options = available.map(tradeResourceOption).join("");
             const addTip = t("panels.trade.builder.addTip", { label, cadence: cadenceLabel(cadence) });
-            const controls = `<span class="trade-cadence-add">
-                <select data-trade-pick data-side="${side}" data-cadence="${cadence}" aria-label="${text.pick}" ${available.length ? "" : "disabled"}>${options || `<option value="">${text.noResources}</option>`}</select>
-                <button type="button" class="btn btn-sm" data-builder-add data-side="${side}" data-cadence="${cadence}" ${available.length ? "" : "disabled"}
-                    ${tooltipAttrs(text.add, addTip)}>+</button>
+            const view = {
+                disabled: available.length ? "" : "disabled",
+                cadenceLabel: cadenceToken(cadence),
+            };
+            const controlParts = trustedParts({
+                options: options || html`<option value="">${text.noResources}</option>`,
+                addTip: tooltipAttrs(text.add, addTip),
+            });
+            const controls = html`<span class="trade-cadence-add">
+                <select data-trade-pick data-side="${side}" data-cadence="${cadence}" aria-label="${text.pick}" ${view.disabled}>${controlParts.options}</select>
+                <button type="button" class="btn btn-sm" data-builder-add data-side="${side}" data-cadence="${cadence}" ${view.disabled}
+                    ${controlParts.addTip}>+</button>
             </span>`;
             const rowHtml = rows.length ? rows.map((entry) => {
                 const step = stepOf(entry.resource);
                 const amount = compactNumber(step);
                 const decreaseTip = t("panels.trade.stepper.decreaseTip", { amount });
                 const increaseTip = t("panels.trade.stepper.increaseTip", { amount });
-                return game`<div class="trade-builder-row">
-                    <span class="trade-builder-token">[[${entry.resource}:${entry.amount}]]</span>
+                const rowParts = trustedParts({
+                    token: game`[[${entry.resource}:${entry.amount}]]`,
+                    decreaseTip: tooltipAttrs(text.decrease, decreaseTip),
+                    increaseTip: tooltipAttrs(text.increase, increaseTip),
+                    removeTip: tooltipAttrs(text.remove, text.removeTip),
+                });
+                const rowView = { amount: compactNumber(entry.amount) };
+                return html`<div class="trade-builder-row">
+                    <span class="trade-builder-token">${rowParts.token}</span>
                     <span class="trade-stepper">
                         <button type="button" data-builder-step data-side="${side}" data-cadence="${cadence}" data-resource="${entry.resource}" data-delta="-1"
-                            aria-label="${text.decrease}" ${tooltipAttrs(text.decrease, decreaseTip)}>−</button>
-                        <b>${compactNumber(entry.amount)}</b>
+                            aria-label="${text.decrease}" ${rowParts.decreaseTip}>−</button>
+                        <b>${rowView.amount}</b>
                         <button type="button" data-builder-step data-side="${side}" data-cadence="${cadence}" data-resource="${entry.resource}" data-delta="1"
-                            aria-label="${text.increase}" ${tooltipAttrs(text.increase, increaseTip)}>+</button>
+                            aria-label="${text.increase}" ${rowParts.increaseTip}>+</button>
                     </span>
                     <button type="button" class="trade-remove" data-builder-remove data-side="${side}" data-cadence="${cadence}" data-resource="${entry.resource}"
-                        aria-label="${text.remove}" ${tooltipAttrs(text.remove, text.removeTip)}>×</button>
+                        aria-label="${text.remove}" ${rowParts.removeTip}>×</button>
                 </div>`;
             }).join("") : html`<p class="trade-builder-empty">${text.empty}</p>`;
-            return `<div class="trade-cadence-block">
-                <div class="trade-cadence-head"><span>${cadenceToken(cadence)}</span>${controls}</div>
-                ${rowHtml}
+            const blockParts = trustedParts({ controls, rowHtml });
+            return html`<div class="trade-cadence-block">
+                <div class="trade-cadence-head"><span>${view.cadenceLabel}</span>${blockParts.controls}</div>
+                ${blockParts.rowHtml}
             </div>`;
         }).join("");
-        return `<div class="trade-builder-side">
+        const parts = trustedParts({ blocks });
+        return html`<div class="trade-builder-side">
             <div class="trade-side-head">${label}</div>
-            ${blocks}
+            ${parts.blocks}
         </div>`;
     }
 

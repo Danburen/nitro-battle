@@ -9,11 +9,11 @@ export const DIPLOMATIC_REQUEST_DAYS = 5;
 export const REQUEST_COOLDOWN_DAYS = 5;
 
 export const REQUEST_LABEL: Readonly<Record<DiplomaticRequestKind, string>> = {
-    get alliance() { return t("game.requests.alliance"); },
+    get "defense-pact"() { return t("game.requests.defense-pact"); },
     get trade() { return t("game.requests.trade"); },
 };
 
-const REQUEST_KINDS = ["alliance", "trade"] as const satisfies readonly DiplomaticRequestKind[];
+const REQUEST_KINDS = ["defense-pact", "trade"] as const satisfies readonly DiplomaticRequestKind[];
 
 /** Fresh -1 matrices for every request type; world generation and fixtures share this. */
 export function createRequestCooldown(nationCount: number): Record<DiplomaticRequestKind, number[][]> {
@@ -30,7 +30,7 @@ function living(state: GameState, nation: number): boolean {
 export function createDiplomaticRequest(
     state: GameState, kind: DiplomaticRequestKind, from: number, to: number,
     extra: {
-        allianceId?: number;
+        pactId?: number;
         tradeKind?: TradeKind; tradeGive?: readonly TradeTransfer[]; tradeReceive?: readonly TradeTransfer[];
         tradeDays?: number; resolveDay?: number;
     } = {},
@@ -40,7 +40,7 @@ export function createDiplomaticRequest(
         request.kind === kind && request.from === from && request.to === to)) return null;
     const request: DiplomaticRequest = {
         id: state.nextRequestId++, kind, from, to,
-        allianceId: extra.allianceId,
+        pactId: extra.pactId,
         tradeKind: extra.tradeKind, tradeGive: extra.tradeGive, tradeReceive: extra.tradeReceive,
         tradeDays: extra.tradeDays, resolveDay: extra.resolveDay,
         createdDay: state.day, expiresDay: state.day + DIPLOMATIC_REQUEST_DAYS,

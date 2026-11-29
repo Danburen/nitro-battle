@@ -1,6 +1,7 @@
 /** Province-level armies: troops stay in their province and fight as a pool. */
 
 import { t } from "../i18n/index.ts";
+import { combatPolicyOf, tendencyProfileOf } from "./ai/tendencies.ts";
 import type { GameCore } from "./core.ts";
 import { applyDamage, garrisonIncomingMultiplier } from "./battle.ts";
 import { claimProvince } from "./conquest.ts";
@@ -8,7 +9,7 @@ import { ARMY_UNITS_PER_POP } from "./types/economy.ts";
 import { conscriptionProfile } from "./policy.ts";
 import { populationIdentity } from "./stability.ts";
 import { armyAt, isHostileProvince, orgFactor } from "./rules.ts";
-import { spawnArmy, nextArmyName } from "./armies.ts";
+import { spawnArmy } from "./armies.ts";
 import { DEPLOY_ORG } from "./types/organization.ts";
 import { MAX_HP, REGIMENT_CAP, UNIT_PROFILES } from "./types/unit.ts";
 import type { ProvinceStance } from "./types/entities.ts";
@@ -60,10 +61,6 @@ export function provinceComposition(state: GameState, site: number): { kind: Uni
     return [...counts.entries()]
         .sort((a, b) => b[1] - a[1] || a[0] - b[0])
         .map(([kind, count]) => ({ kind, count }));
-}
-
-export function majorityKind(state: GameState, site: number): UnitKind | null {
-    return provinceComposition(state, site)[0]?.kind ?? null;
 }
 
 export function setProvinceStance(core: GameCore, site: number, stance: ProvinceStance): boolean {
@@ -214,20 +211,22 @@ function resolveClash(core: GameCore, target: number, attackerSites: readonly nu
     const garrisonShare = garrisonPower / totalDefense;
 
     province.garrison = Math.max(0, province.garrison - Math.round(defenderLossPool * garrisonShare));
+    // Reported losses are HP damage only; destroyed regiment counts are kept separately.
     let defenderLoss = garrisonBefore - province.garrison;
-    let defenderHpLost = 0;
+    let defenderRegimentsLost = 0;
     if (defenderArmy) {
         const before = defenderArmy.regiments.length;
-        defenderHpLost = applyDamage(defenderArmy.regiments, defenderLossPool * (1 - garrisonShare));
+        const defenderHpLost = applyDamage(defenderArmy.regiments, defenderLossPool * (1 - garrisonShare));
         defenderLoss += defenderHpLost;
         defenderArmy.regiments = defenderArmy.regiments.filter((regiment) => regiment.hp > 0);
-        defenderLoss += before - defenderArmy.regiments.length;
+        defenderRegimentsLost += before - defenderArmy.regiments.length;
         defenderArmy.org = Math.max(0, defenderArmy.org - 8);
         spendManpower(state, defenderArmy.nation, defenderHpLost);
     }
 
     let attackerLoss = 0;
     let attackerHpLost = 0;
+    let attackerRegimentsLost = 0;
     for (const army of attackers) {
         const share = attackPower > 0 ? armyPower(army, true) / attackPower : 1 / attackers.length;
         const before = army.regiments.length;
@@ -235,13 +234,15 @@ function resolveClash(core: GameCore, target: number, attackerSites: readonly nu
         attackerHpLost += hpLost;
         attackerLoss += hpLost;
         army.regiments = army.regiments.filter((regiment) => regiment.hp > 0);
-        attackerLoss += before - army.regiments.length;
+        attackerRegimentsLost += before - army.regiments.length;
         army.org = Math.max(0, army.org - 6);
     }
     spendManpower(state, nationId, attackerHpLost);
 
     const defendersLeft = !!defenderArmy && defenderArmy.regiments.length > 0;
     const captured = province.garrison <= 0 && !defendersLeft;
+    const attackerOrg = Math.round(attackers.reduce((sum, army) => sum + army.org, 0) / Math.max(1, attackers.length));
+    const defenderOrg = defenderArmy?.org ?? 0;
 
     if (defenderArmy && defenderArmy.regiments.length === 0) core.removeArmy(defenderArmy, true);
     for (const army of attackers) {
@@ -270,11 +271,12 @@ function resolveClash(core: GameCore, target: number, attackerSites: readonly nu
         const report: BattleReport = {
             attacker: nationId,
             defender: previousOwner,
-            rounds: 1,
             attackLoss: attackerLoss,
             defenseLoss: defenderLoss,
-            totalAttackLoss: attackerLoss,
-            totalDefenseLoss: defenderLoss,
+            attackRegimentsLost: attackerRegimentsLost,
+            defenseRegimentsLost: defenderRegimentsLost,
+            attackerOrg,
+            defenderOrg,
             breach: true,
             outcome: "captured",
         };
@@ -288,10 +290,12 @@ function resolveClash(core: GameCore, target: number, attackerSites: readonly nu
             outcome: "captured",
             attackerLoss,
             defenderLoss,
+            attackerRegimentsLost,
+            defenderRegimentsLost,
             garrisonBefore,
             garrisonAfter: 0,
-            attackerOrg: 0,
-            defenderOrg: 0,
+            attackerOrg,
+            defenderOrg,
         });
         return {
             attackPower, defensePower, attackerLoss, defenderLoss,
@@ -308,10 +312,12 @@ function resolveClash(core: GameCore, target: number, attackerSites: readonly nu
         outcome: "ongoing",
         attackerLoss,
         defenderLoss,
+        attackerRegimentsLost,
+        defenderRegimentsLost,
         garrisonBefore,
         garrisonAfter: province.garrison,
-        attackerOrg: 0,
-        defenderOrg: defenderArmy?.org ?? 0,
+        attackerOrg,
+        defenderOrg,
     });
     return {
         attackPower, defensePower, attackerLoss, defenderLoss,
@@ -332,6 +338,7 @@ export function resolveProvinceClashes(core: GameCore): void {
     for (const nation of state.nations) {
         if (!nation.alive) continue;
         const objectives = warObjectives(state, nation.id);
+        const policy = combatPolicyOf(tendencyProfileOf(nation.tendency));
         for (const province of state.provinces) {
             if (province.owner !== nation.id || !state.terrain.passable[province.site]) continue;
             if (province.stance === "defend") continue;
@@ -355,7 +362,10 @@ export function resolveProvinceClashes(core: GameCore): void {
                 }
             }
             if (best === null) continue;
-            if (province.stance === "auto" && armyPower(army, true) < bestDefense * 1.15) continue;
+            if (army.org < policy.attackMinOrg) continue;
+            // Defensive tempers hold the border; only a declared war goal pulls them out.
+            if (policy.holdBorder && province.stance === "auto" && !objectives.has(best)) continue;
+            if (province.stance === "auto" && armyPower(army, true) < bestDefense * policy.attackRatio) continue;
 
             const key = `${nation.id}:${best}`;
             const group = attacks.get(key);
@@ -367,9 +377,4 @@ export function resolveProvinceClashes(core: GameCore): void {
     const ordered = [...attacks.values()].sort((a, b) =>
         a.target - b.target || a.nation - b.nation);
     for (const group of ordered) resolveClash(core, group.target, group.sites, group.nation);
-}
-
-/** Kept for UI names: a province pool uses the same roster naming as old corps. */
-export function provinceArmyName(core: GameCore, nationId: number): string {
-    return nextArmyName(core.state, nationId);
 }

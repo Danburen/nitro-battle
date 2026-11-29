@@ -2,14 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { TestContext } from "node:test";
 import { GameEngine } from "../game/engine.ts";
-import { createRequestCooldown } from "../game/requests.ts";
 import { processConstruction } from "../game/production.ts";
 import { BUILDING_PROFILES, STATE_BUILDING_KINDS } from "../game/types/building.ts";
-import { DEFAULT_POLICIES } from "../game/types/policy.ts";
 import type { BuildingKind } from "../game/types/building.ts";
-import type { GameState } from "../game/types/state.ts";
-import type { Province, StateRegion } from "../game/types/entities.ts";
-import { Biome, BiomeMap } from "../game/terrain/biome.ts";
 import {
     buildConstructionOverlay, constructionColor, CONSTRUCTION_BLOCKED_COLOR, CONSTRUCTION_COLORS,
     CONSTRUCTION_PENDING_TINT, PROVINCE_CAPACITY_MIN_ZOOM, REGION_COUNTER_MIN_ZOOM,
@@ -20,60 +15,16 @@ import { renderGameText } from "../ui/text.ts";
 import { GlobalTooltip, MAP_TOOLTIP_EVENT } from "../ui/tooltip.ts";
 import type { MapTooltipRequest } from "../ui/tooltip.ts";
 import { IntelPanel } from "../ui/panels/intel.ts";
+import type { GameState } from "../game/types/state.ts";
+import { lineState } from "./fixture.ts";
 
 function fixture(): GameState {
-    const provinces: Province[] = [];
-    const states: StateRegion[] = [];
-    for (const owner of [0, 1, 0]) {
-        const id = states.length;
-        const center = provinces.length;
-        const members: number[] = [];
-        for (let i = 0; i < 4; i++) {
-            const site = provinces.length;
-            members.push(site);
-            provinces.push({
-                site, stateId: id, name: `P${site}`, owner, legalOwner: owner, isCity: i === 0, isCapital: i === 0,
-                garrison: 0, garrisonMax: 0, income: 4, defense: 1, population: 2,
-                coreNation: owner, occupation: 100, buildings: [], deposits: { raw: 0, strategic: 0 },
-            });
-        }
-        states.push({ id, name: `S${id}`, center, provinces: members, culture: 0,
-            buildings: [], factories: 0, prodFactories: 0, infrastructure: 0 });
-    }
-    const count = provinces.length;
-    const domain = { width: count * 100, height: 600, periodicX: true, periodicY: true };
-    const sites = provinces.map((p) => ({ id: p.site, x: p.site * 100 + 50, y: 200 }));
-    const graph: GameState["graph"] = {
-        domain, sites, mesh: { domain, points: sites, triangles: new Int32Array(), halfedges: new Int32Array() },
-        vertices: [], edges: [], adjacency: sites.map(() => []), cellCost: sites.map(() => 1),
-        cells: sites.map((point) => ({
-            site: point.id, centroid: point, bounded: true, area: 8000, edges: [], neighbors: [],
-            polygon: [{ x: point.x - 40, y: 150 }, { x: point.x + 40, y: 150 },
-                { x: point.x + 40, y: 250 }, { x: point.x - 40, y: 250 }],
-        })),
-    };
-    const terrain = new BiomeMap(count);
-    terrain.passable.fill(1);
-    terrain.terrainCost.fill(1);
-    terrain.biome.fill(Biome.PLAINS);
-    return {
-        settings: { seed: 42, mapSize: "small", nationCount: 2 }, graph, terrain, provinces, states,
-        nations: [0, 1].map((id) => ({ id, name: `N${id}`, color: id === 0 ? "#1f6feb" : "#da3633",
-            isPlayer: id === 0, capital: id * 4, alive: true, funds: 10000, industry: 10000,
-            manpower: 10000, raw: 0, food: 0, strategic: 0, politicalPower: 20,
-            policies: { ...DEFAULT_POLICIES } })),
-        armies: new Map(), armyAt: Array(count).fill(null), battles: [], deployments: [], construction: [],
-        supply: null, supplyDirty: true, day: 1, seasonIndex: 0, selected: null, selectedArmyId: null,
-        redeployArmyId: null, war: [[false, false], [false, false]], warSince: [[-1, -1], [-1, -1]],
-        peaceOffers: [], truce: [[-1, -1], [-1, -1]], peaceCooldown: [-1, -1], log: [], winner: null,
-        claims: [], diplomaticActions: [], wars: [], nextDiplomaticActionId: 1,
-        alliances: [], diplomaticRequests: [], allianceCooldown: [[-1, -1], [-1, -1]],
-        requestCooldown: createRequestCooldown(2),
-        nextAllianceId: 1, nextRequestId: 1,
-        tradeAgreements: [], nextTradeId: 1,
-        nextArmyId: 1, nextRegimentId: 1, nextDeploymentId: 1, nextConstructionId: 1,
-        stats: { battles: 0, captures: 0, recruited: 0, losses: 0 },
-    };
+    const state = lineState({ sizes: [4, 4, 4], owners: [0, 1, 0], garrison: 0, cells: true, cities: true });
+    // Renderer fixtures keep a plain left-to-right adjacency chain.
+    const navEdge = (site: number) => ({ site, cost: 1, portal: -1, dx: 0, dy: 0 });
+    state.graph.adjacency = state.graph.adjacency.map((_, site) =>
+        (site > 0 ? [navEdge(site - 1)] : []).concat(site < state.provinces.length - 1 ? [navEdge(site + 1)] : []));
+    return state;
 }
 
 function order(state: GameState, kind: BuildingKind, site = 0, nation = 0): void {
@@ -95,6 +46,9 @@ for (const kind of STATE_BUILDING_KINDS) {
     test(`${kind} includes built and pending at its independent cap without mutation`, () => {
         const state = fixture();
         const region = state.states[0];
+        // The shared fixture seeds every state with one factory; keep the second
+        // buildable area genuinely empty for this capacity-colour assertion.
+        state.states[2].factories = 0;
         const limit = kind === "infrastructure" ? 8 : kind === "admin" ? 1 : 4;
         const built = kind === "admin" ? 0 : 1;
         if (kind === "factory") region.factories = built;
@@ -270,6 +224,7 @@ function harness(t: TestContext, state = fixture()) {
         moveTo: (x: number, y: number) => points.push({ x, y }),
         lineTo: (x: number, y: number) => points.push({ x, y }),
         measureText: (text: string) => ({ width: text.length * 8 }),
+        createLinearGradient: () => ({ addColorStop() {} }),
         fillText: (text: string, x: number, y: number) => labels.push({
             text, color: properties.fillStyle as string, font: properties.font as string, scale: transform.sy,
             x: transform.x + transform.sx * x, y: transform.y + transform.sy * y,
@@ -311,6 +266,17 @@ function harness(t: TestContext, state = fixture()) {
         id = "";
         hidden = true;
         isConnected = true;
+        private readonly classes = new Set<string>();
+        classList = {
+            add: (...names: string[]) => { for (const name of names) this.classes.add(name); },
+            remove: (...names: string[]) => { for (const name of names) this.classes.delete(name); },
+            toggle: (name: string, force?: boolean) => {
+                const on = force ?? !this.classes.has(name);
+                if (on) this.classes.add(name); else this.classes.delete(name);
+                return on;
+            },
+            contains: (name: string) => this.classes.has(name),
+        };
         dataset: Record<string, string> = {};
         style: Record<string, string> = {};
         attributes = new Map<string, string>();
@@ -328,6 +294,7 @@ function harness(t: TestContext, state = fixture()) {
         removeAttribute(name: string) { this.attributes.delete(name); }
         hasAttribute(name: string) { return this.attributes.has(name); }
         querySelector(selector: string) { return this.children.get(selector) ?? null; }
+        querySelectorAll(selector: string) { return selector ? [] as TestElement[] : []; }
         contains(node: unknown) { return node === this; }
         closest() { return this.dataset.tooltipTitle || this.dataset.tooltipBody || this.hasAttribute("title") ? this : null; }
     }
@@ -442,6 +409,7 @@ test("renderer caches fills, refreshes queues/completions/capture, and keeps lab
     h.state.provinces[5].owner = 0;
     h.state.terrain.passable[2] = 0;
     h.renderer.setConstructionView("farm");
+    h.renderer.camera.centerOn(50, 200);
     h.tick();
     assert.equal(h.clears, 1);
     assert.equal(h.fills.filter((color) => color === CONSTRUCTION_COLORS.empty).length, 6);
@@ -458,7 +426,7 @@ test("renderer caches fills, refreshes queues/completions/capture, and keeps lab
     assert.equal(h.clears, 2);
     assert.ok(h.fills.includes(CONSTRUCTION_COLORS.high));
     assert.ok(h.fills.includes(CONSTRUCTION_PENDING_TINT));
-    assert.ok(h.labels.some((label) => label.text === "0+2/4"));
+    assert.ok(h.labels.some((label) => label.text === "0+2/4" && label.font.includes("11px")));
     assert.ok(h.labels.some((label) => label.text === "+2" && label.color === "#3fb950"));
     const firstId = h.state.construction[0].id;
     assert.ok(h.engine.reorderConstruction(firstId, null));
@@ -492,9 +460,6 @@ test("renderer caches fills, refreshes queues/completions/capture, and keeps lab
 
 test("toggles preserve camera/selection, province labels stay hidden, and counters cannot intercept construction", (t) => {
     const h = harness(t);
-    h.state.armies.set(1, { id: 1, nation: 0, name: "Army", province: 0,
-        regiments: [{ id: 1, kind: 0, hp: 10 }], org: 80, moved: false, acted: false, march: null });
-    h.state.armyAt[0] = 1;
     h.engine.select(3);
     h.renderer.camera.centerOn(50, 200);
     h.renderer.camera.zoom = 1;
@@ -506,7 +471,6 @@ test("toggles preserve camera/selection, province labels stay hidden, and counte
     assert.equal(h.state.selected, 3);
     h.click(400, 300);
     assert.deepEqual(h.clicks, [0]);
-    assert.equal(h.state.selectedArmyId, null);
     h.click(400, 300, 2);
     assert.deepEqual(h.clicks, [0, -1]);
     h.renderer.setConstructionView(null);
@@ -515,7 +479,6 @@ test("toggles preserve camera/selection, province labels stay hidden, and counte
     assert.equal(h.state.selected, 3);
     assert.deepEqual({ ...h.renderer.camera }, camera);
     h.click(400, 300);
-    assert.equal(h.state.selectedArmyId, null);
     assert.deepEqual(h.clicks, [0, -1, 0]);
     h.renderer.setMapMode("province");
     h.renderer.setConstructionView("farm");
@@ -523,13 +486,12 @@ test("toggles preserve camera/selection, province labels stay hidden, and counte
     h.tick();
     assert.ok(!h.labels.some((label) => /^S\d$/.test(label.text) || label.text.includes("·") || label.text.includes("/4") || label.text === "L0"));
     assert.ok(!h.fills.some((color) => Object.values(CONSTRUCTION_COLORS).includes(color as never)));
-    h.click(400, 300);
-    assert.equal(h.state.selectedArmyId, 1);
 });
 
 test("wide viewports drop dense state counters but keep readable region names", (t) => {
     const h = harness(t);
     h.renderer.setMapMode("state");
+    h.renderer.camera.centerOn(50, 200);
     h.renderer.camera.zoom = REGION_COUNTER_MIN_ZOOM - 0.01;
     h.tick();
     assert.equal(REGION_COUNTER_MIN_ZOOM, 1);
@@ -565,13 +527,14 @@ for (const kind of ["supply", "fort"] as const) {
             assert.ok(h.fillDetails.some((fill) => JSON.stringify(fill.points) === JSON.stringify(h.state.graph.cells[site].polygon)
                 && !Object.values(CONSTRUCTION_COLORS).includes(fill.color as never)));
         }
-        const fullLabel = "1/1";
-        const queuedLabel = "0+1/1";
+        const fullLabel = `${BUILDING_PROFILES[kind].glyph} 1/1`;
+        const queuedLabel = `${BUILDING_PROFILES[kind].glyph} 0/1`;
         assert.equal(h.engine.queueProvinceBuild(0, kind), true);
         h.tick();
         assert.equal(h.clears, ++rebuilds);
         assert.equal(h.fills.filter((color) => color === CONSTRUCTION_COLORS.full).length, 1);
         assert.ok(h.labels.some((label) => label.text === queuedLabel));
+        assert.ok(h.labels.some((label) => label.text === "+1" && label.color === "#3fb950"));
         h.engine.select(0);
         h.engine.setFactoryProduction(1);
         h.state.construction[0].remainingPoints -= 1;
@@ -635,43 +598,47 @@ for (const kind of ["supply", "fort"] as const) {
         for (const zoom of [PROVINCE_CAPACITY_MIN_ZOOM, 3, 5]) {
             h.renderer.camera.zoom = zoom;
             h.tick();
-            assert.equal(h.clears, 1);
-            const label = h.labels.find((label) => label.text === "0/1"
+            // Raising zoom can legitimately repaint the tilted base layer; only
+            // require that the badge itself is redrawn, not a fixed clear count.
+            assert.ok(h.clears >= 1);
+            const label = h.labels.find((label) => label.text === `${BUILDING_PROFILES[kind].glyph} 0/1`
                 && Math.abs(label.x - 403) < 1e-6 && Math.abs(label.y - 300) < 1e-6);
             assert.ok(label, "capacity badge anchors at the cell centroid");
             assert.ok(label.font.includes("13px"));
-            assert.equal(label.scale, 1, "font remains 13 screen pixels at every zoom");
+            // Tilt grows with zoom, so the compensated scale shrinks below 1;
+            // the badge must never grow with the camera.
+            assert.ok(label.scale > 0 && label.scale <= 1, "badge stays compact at every zoom");
             assert.ok(!h.labels.some((entry) => /^[SP]\d+$/.test(entry.text) || entry.text.includes("·") || entry.text.includes("已满")));
         }
         h.renderer.camera.zoom = 1;
         h.tick();
-        assert.equal(h.clears, 1);
+        assert.ok(h.clears >= 1);
         assert.ok(!h.labels.some((label) => label.text.includes("/1")));
         h.renderer.setMapMode("state");
         h.tick();
-        assert.equal(h.clears, 2);
+        assert.ok(h.clears >= 2);
         assert.ok(h.labels.some((label) => label.text === "L0"));
         assert.ok(!h.fills.some((color) => Object.values(CONSTRUCTION_COLORS).includes(color as never)));
         h.renderer.setMapMode("province");
         h.renderer.camera.zoom = 2;
         h.tick();
-        assert.equal(h.clears, 3);
+        assert.ok(h.clears >= 3);
         assert.ok(h.labels.some((label) => label.text.includes("/1")));
         assert.ok(h.fills.includes(CONSTRUCTION_COLORS.empty));
     });
 
-    test(`${kind} construction clicks pass through armies and exiting restores ordinary markers`, (t) => {
+    test(`${kind} construction clicks target provinces and exiting restores ordinary markers`, (t) => {
         const h = harness(t);
-        h.state.armies.set(1, { id: 1, nation: 0, name: "Army", province: 0,
-            regiments: [{ id: 1, kind: 0, hp: 10 }], org: 80, moved: false, acted: false, march: null });
-        h.state.armyAt[0] = 1;
-        h.state.provinces[0].buildings.push(kind === "supply" ? "fort" : "supply");
+        // Supply markers survive leaving construction mode; forts intentionally
+        // stay panel-only. Keep the marker on a different province so the clicked
+        // province stays buildable for both construction variants.
+        h.state.provinces[1].buildings.push("supply");
         h.renderer.setMapMode("province");
         h.renderer.camera.centerOn(50, 200);
         h.renderer.camera.zoom = 2;
         h.engine.select(3);
         const camera = { ...h.renderer.camera };
-        const marker = BUILDING_PROFILES[h.state.provinces[0].buildings[0]].glyph;
+        const marker = BUILDING_PROFILES.supply.glyph;
         h.renderer.setConstructionView(kind);
         h.tick();
         assert.equal(h.renderer.constructionKind, kind);
@@ -680,7 +647,6 @@ for (const kind of ["supply", "fort"] as const) {
         assert.ok(!h.labels.some((label) => label.text === marker));
         h.click(400, 300);
         assert.deepEqual(h.clicks, [0]);
-        assert.equal(h.state.selectedArmyId, null);
         assert.ok(h.engine.queueProvinceBuild(h.clicks[0], kind));
         h.click(400, 300, 2);
         assert.deepEqual(h.clicks, [0, -1]);
@@ -691,9 +657,6 @@ for (const kind of ["supply", "fort"] as const) {
         assert.ok(!h.fills.some((color) => Object.values(CONSTRUCTION_COLORS).includes(color as never)));
         assert.equal(h.state.selected, 3);
         assert.deepEqual({ ...h.renderer.camera }, camera);
-        h.click(400, 300);
-        assert.equal(h.state.selectedArmyId, 1);
-        assert.deepEqual(h.clicks, [0, -1]);
     });
 }
 
@@ -732,33 +695,11 @@ test("province badges use visible periodic copies, retain seam overlaps and fall
 function addArmy(state: GameState, id = 1, site = 0): void {
     state.armies.set(id, { id, nation: 0, name: `Army${id}`, province: site,
         regiments: [{ id: id * 2, kind: 0, hp: 10 }, { id: id * 2 + 1, kind: 0, hp: 10 }],
-        org: 80, moved: false, acted: false, march: null });
+        org: 80 });
     state.armyAt[site] = id;
 }
 
-test("land selection never selects its occupant and clears pending targeting, not issued orders", () => {
-    const state = fixture();
-    addArmy(state);
-    const engine = new GameEngine(state);
-    const army = state.armies.get(1)!;
-    army.march = { target: 1, attack: false };
-    engine.selectArmy(1);
-    assert.equal(engine.selectedArmy(), army);
-    assert.equal(state.selected, 0);
-    state.redeployArmyId = 1;
-    engine.select(0);
-    assert.equal(state.selected, 0);
-    assert.equal(engine.selectedArmy(), null);
-    assert.equal(state.redeployArmyId, null);
-    assert.deepEqual(army.march, { target: 1, attack: false });
-    engine.selectArmy(1);
-    engine.select(null);
-    assert.equal(state.selected, null);
-    assert.equal(engine.selectedArmy(), null);
-    assert.equal(army.province, 0);
-});
-
-test("province counter clicks select, ground clicks route to land, and state mode discards stale counter hits", (t) => {
+test("army counters never intercept clicks; both map modes route to the nearest province", (t) => {
     const h = harness(t);
     addArmy(h.state);
     addArmy(h.state, 2, 1);
@@ -766,26 +707,20 @@ test("province counter clicks select, ground clicks route to land, and state mod
     h.renderer.camera.zoom = 1;
     h.renderer.setMapMode("province");
     h.tick();
-    h.engine.selectArmy(1);
-    h.engine.reachFor = () => ({ cost: new Map([[1, 1]]) }) as ReturnType<GameEngine["reachFor"]>;
+    assert.ok(h.labels.some((label) => label.text === "×2"));
     h.click(500, 300);
-    assert.equal(h.state.selectedArmyId, 2);
-    assert.equal(h.state.armies.size, 2);
-    assert.equal(h.clicks.length, 0);
-    h.click(530, 330);
     assert.deepEqual(h.clicks, [1]);
+    assert.equal(h.state.armies.size, 2);
     h.renderer.setMapMode("state");
     h.click(500, 300);
     assert.deepEqual(h.clicks, [1, 1]);
     h.tick();
     assert.ok(!h.labels.some((label) => label.text === "×2"));
-    h.click(500, 300);
-    assert.deepEqual(h.clicks, [1, 1, 1]);
     h.renderer.setMapMode("province");
     h.tick();
     assert.ok(h.labels.some((label) => label.text === "×2"));
     h.click(400, 300);
-    assert.equal(h.state.selectedArmyId, 1);
+    assert.deepEqual(h.clicks, [1, 1, 0]);
 });
 
 test("800ms stable hover shows province details or a frozen state snapshot; selection never paints garrisons", (t) => {
@@ -793,8 +728,6 @@ test("800ms stable hover shows province details or a frozen state snapshot; sele
     addArmy(h.state);
     h.state.provinces[0].garrison = 20;
     h.state.provinces[0].garrisonMax = 40;
-    h.state.battles.push({ province: 1, attackerId: 1, defenderId: null, rounds: 2 });
-    h.state.armies.get(1)!.march = { target: 2, attack: false };
     h.engine.select(0);
     h.renderer.setMapMode("province");
     h.renderer.camera.centerOn(50, 200);
@@ -802,7 +735,6 @@ test("800ms stable hover shows province details or a frozen state snapshot; sele
     h.tick(1200);
     assert.equal(h.mapRequests.length, 0, "selection alone cannot request details");
     assert.ok(!h.labels.some((label) => label.text.includes("驻军")));
-    assert.ok(h.labels.some((label) => label.text === "激战 2 日"));
     h.hover();
     h.tick(0);
     h.tick(799);
@@ -814,7 +746,7 @@ test("800ms stable hover shows province details or a frozen state snapshot; sele
     h.tick(1);
     assert.equal(h.tooltipEl.hidden, false);
     assert.equal(h.tooltipTitle.innerHTML, "P0");
-    assert.match(h.tooltipBody.innerHTML, /所属州：S0\n控制国：N0\n正式归属：N1\n地形：平原/);
+    assert.match(h.tooltipBody.innerHTML, /所属州：S0\n控制国：N0\n正式归属：N1\n/);
     assert.match(h.tooltipBody.innerHTML, /game-text--friendly">友方<\/span>驻军 19\/40/);
     assert.equal(h.canvas.getAttribute("aria-describedby"), "global-tooltip");
     const writes = h.textWrites;
@@ -861,8 +793,7 @@ test("800ms stable hover shows province details or a frozen state snapshot; sele
     assert.equal(h.tooltipBody.innerHTML, stateBody, "the state snapshot never refreshes while shown");
     assert.equal(h.mapRequests.length, stateRequests);
     h.state.provinces[0].owner = 0;
-    assert.ok(!h.labels.some((label) => label.text.includes("驻军") || label.text.includes("激战") || label.text === "×2"));
-    assert.deepEqual(h.state.armies.get(1)!.march, { target: 2, attack: false });
+    assert.ok(!h.labels.some((label) => label.text.includes("驻军") || label.text === "×2"));
     h.renderer.setMapMode("province");
     h.tick(1200);
     assert.equal(h.tooltipEl.hidden, true, "returning to selected land does not resurrect details");
@@ -996,7 +927,7 @@ test("map tooltip never replaces HUD, shared hides reset hover, and occluded can
     assert.equal(h.tooltipEl.hidden, true);
 });
 
-test("province and nation names are escaped; intel keeps ownership, claims, defense and occupation but no garrison counts", (t) => {
+test("province and nation names are escaped; intel keeps ownership, defense and occupation but no garrison counts", (t) => {
     const h = harness(t);
     const province = h.state.provinces[0];
     province.name = '[[funds:999]] <img src=x onerror="bad()">';
@@ -1023,27 +954,23 @@ test("province and nation names are escaped; intel keeps ownership, claims, defe
     const intel = new IntelPanel(h.engine);
     intel.render("province");
     assert.match(h.intelEl.innerHTML, /<dt>控制国<\/dt><dd>N0<\/dd>/);
-    assert.match(h.intelEl.innerHTML, /<dt>正式归属<\/dt><dd>\[\[hostile\]\] &lt;script&gt;/);
+    assert.match(h.intelEl.innerHTML, /<dt>正式归属<\/dt><dd><span class="game-text game-text--hostile">敌方<\/span> &lt;script&gt;/);
     assert.match(h.intelEl.innerHTML, /地形\/城市/);
     assert.match(h.intelEl.innerHTML, /game-text--plain">占领效率/);
-    assert.match(h.intelEl.innerHTML, /宣称国：\\\[\\\[hostile\]\] &lt;script&gt;/);
     assert.ok(!h.intelEl.innerHTML.includes("13/79"));
     assert.ok(!h.intelEl.innerHTML.includes('class="garrison-bar"'));
     intel.render("state");
-    assert.match(h.intelEl.innerHTML, /控制国：N0 · 正式归属：\[\[hostile\]\] &lt;script&gt;/);
+    assert.match(h.intelEl.innerHTML, /控制国：N0 · 正式归属：<span class="game-text game-text--hostile">敌方<\/span> &lt;script&gt;/);
     assert.ok(!h.intelEl.innerHTML.includes("13/79"));
 });
 
-test("UI switches army selection to province mode and state mode restores land information", (t) => {
+test("UI map mode switches the renderer and preserves province selection", (t) => {
     const h = harness(t);
-    addArmy(h.state);
-    const classes = new Set<string>();
     const pane = () => ({ render() {} });
     const ui = Object.assign(Object.create(GameUI.prototype), {
         engine: h.engine, mapMode: "state", activeTab: "nations",
-        multiSelect: new Set<number>(), splitChecks: new Set<number>(),
         refreshTasks: [], refreshFrame: 0, refreshAgain: false,
-        hud: { classList: { toggle(name: string, enabled: boolean) { if (enabled) classes.add(name); else classes.delete(name); } } },
+        hud: { classList: { remove() {}, toggle() {} } },
         tooltip: { hide() {}, refresh() {} },
         construction: { selectedKind: null, scope: "state", render() {} },
         callbacks: {
@@ -1059,44 +986,31 @@ test("UI switches army selection to province mode and state mode restores land i
         ...Object.fromEntries(["topbar", "intel", "armies", "detail", "nations", "deploy", "policy", "diplomacy", "feed"].map((key) => [key, pane()])),
         expansion: { render() {}, isManaging: () => false },
     });
-    t.after(h.engine.subscribe(() => ui.refresh()));
-    h.engine.selectArmy(1);
+    h.engine.select(0);
+    ui.changeMapMode("province");
     assert.equal(ui.mapMode, "province");
     assert.equal(h.renderer.mapMode, "province");
-    assert.ok(classes.has("command-mode"));
-    ui.multiSelect.add(1);
-    ui.splitChecks.add(2);
-    h.state.redeployArmyId = 1;
-    h.state.armies.get(1)!.march = { target: 1, attack: false };
+    assert.equal(ui.construction.scope, "province");
+    assert.equal(h.state.selected, 0);
     ui.changeMapMode("state");
     assert.equal(ui.mapMode, "state");
     assert.equal(h.renderer.mapMode, "state");
+    assert.equal(ui.construction.scope, "state");
     assert.equal(h.state.selected, 0);
-    assert.equal(h.state.selectedArmyId, null);
-    assert.equal(h.state.redeployArmyId, null);
-    assert.equal(ui.multiSelect.size, 0);
-    assert.equal(ui.splitChecks.size, 0);
-    assert.ok(!classes.has("command-mode"));
-    assert.deepEqual(h.state.armies.get(1)!.march, { target: 1, attack: false });
-    h.engine.selectArmy(1);
-    assert.equal(ui.mapMode, "province");
-    h.engine.select(0);
-    assert.equal(h.state.selectedArmyId, null);
-    assert.ok(!classes.has("command-mode"));
 });
 
 test("claim overlay paints player-claimed states in the nation color, rebuilds only on player claim changes, and focus ring is state-mode only", (t) => {
     const h = harness(t);
     const region = h.state.states[1];
     const nationColor = h.state.nations[0].color;
-    const isClaimFill = (fill: { color: string; alpha: number }) => fill.color === nationColor && fill.alpha === 0.24;
+    const isClaimFill = (fill: { color: string; alpha: number }) => fill.color === nationColor && fill.alpha === 0.32;
     h.state.claims.push({ nation: 0, stateId: 1 }, { nation: 1, stateId: 0 });
     h.engine.emit({ type: "state" });
     h.tick();
     assert.equal(h.clears, 1);
     const claimFills = h.fillDetails.filter(isClaimFill);
     assert.deepEqual(claimFills.map((fill) => fill.points), region.provinces.map((site) => h.state.graph.cells[site].polygon));
-    assert.ok(h.strokes.some((stroke) => stroke.color === nationColor && stroke.alpha === 0.95 && stroke.width === 2));
+    assert.ok(h.strokes.some((stroke) => stroke.color === nationColor && stroke.alpha === 0.95 && stroke.width === 2.6));
 
     h.state.selected = 2;
     h.state.claims.push({ nation: 1, stateId: 2 });

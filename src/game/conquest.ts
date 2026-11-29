@@ -3,6 +3,7 @@ import type { GameCore } from "./core.ts";
 import { refreshGarrisonCapacity } from "./battle.ts";
 import { BUILD_REFUND } from "./types/unit.ts";
 import type { BattleReport } from "./types/log.ts";
+import { resolveScoreVictory, VICTORY_DAY_LIMIT } from "./victory.ts";
 
 export function transferControl(core: GameCore, site: number, nation: number): boolean {
     const state = core.state;
@@ -24,7 +25,7 @@ export function transferControl(core: GameCore, site: number, nation: number): b
     const region = state.states[province.stateId];
     for (const member of region?.provinces ?? [site]) refreshGarrisonCapacity(state, state.provinces[member]);
     state.supplyDirty = true;
-        return true;
+    return true;
 }
 
 export function claimProvince(core: GameCore, site: number, nation: number, previousOwner: number, battle?: BattleReport): void {
@@ -34,23 +35,15 @@ export function claimProvince(core: GameCore, site: number, nation: number, prev
     state.stats.captures++;
     const region = state.states[province.stateId];
     const stateChanged = region !== undefined && site === region.center;
-    const battleNote = battle
-        ? t("game.conquest.battleNote", {
-            province: province.name, day: battle.rounds,
-            attackerLoss: battle.totalAttackLoss ?? battle.attackLoss,
-            defenderLoss: battle.totalDefenseLoss ?? battle.defenseLoss,
-            breach: battle.breach ? t("game.conquest.breach") : "",
-        })
-        : "";
     const flag = province.isCapital ? t("game.conquest.capitalFlag")
         : province.isCity ? t("game.conquest.cityFlag") : "";
     core.log(
         stateChanged
             ? t("game.conquest.captureState", {
-                nation: core.nationChip(nation), province: province.name, state: region.name, flag, battleNote,
+                nation: core.nationChip(nation), province: province.name, state: region.name, flag,
             })
             : t("game.conquest.captureProvince", {
-                nation: core.nationChip(nation), province: province.name, flag, battleNote,
+                nation: core.nationChip(nation), province: province.name, flag,
             }),
         "capture",
         nation,
@@ -83,5 +76,7 @@ export function checkVictory(core: GameCore): void {
         state.winner = player.id;
         core.log(t("game.conquest.victory", { nation: core.nationChip(0) }), "system", 0, true, { kind: "global", nation: 0 });
         core.emit({ type: "gameover", winner: player.id });
+        return;
     }
+    if (state.day >= VICTORY_DAY_LIMIT) resolveScoreVictory(core);
 }

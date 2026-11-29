@@ -25,7 +25,7 @@
     white-space: nowrap;
 }
 
-/* Overview / leaderboard switch inside the shared nation panel. */
+/* Overview / statistics switch inside the shared nation panel. */
 .nation-tabs {
     display: flex;
     gap: 4px;
@@ -34,7 +34,7 @@
 }
 
 .nation-tabs button,
-.ranking-metrics button {
+.stats-metrics button {
     flex: 1;
     padding: 3px 6px;
     border: 1px solid transparent;
@@ -53,7 +53,7 @@
     color: var(--site-fg);
 }
 
-.ranking-head {
+.stats-head {
     margin-bottom: calc(5px * var(--site-space, 1));
     font-size: calc(10px * var(--site-type, 1));
     letter-spacing: 0.04em;
@@ -61,33 +61,33 @@
     text-transform: uppercase;
 }
 
-.ranking-metrics {
+.stats-metrics {
     display: flex;
     flex-wrap: wrap;
     gap: 3px;
     margin-bottom: calc(6px * var(--site-space, 1));
 }
 
-.ranking-metrics button {
+.stats-metrics button {
     flex: none;
     border-color: var(--site-border);
     border-radius: 999px;
     background: var(--site-bg);
 }
 
-.ranking-metrics button.active {
+.stats-metrics button.active {
     border-color: var(--site-accent);
     color: var(--site-fg);
     background: color-mix(in srgb, var(--site-accent) 18%, var(--site-bg));
 }
 
-.ranking-list {
+.stats-list {
     display: flex;
     flex-direction: column;
     gap: calc(4px * var(--site-space, 1));
 }
 
-.ranking-row {
+.stats-row {
     display: grid;
     grid-template-columns: 14px 20px minmax(0, 1fr) auto;
     align-items: center;
@@ -99,23 +99,23 @@
     font-size: calc(11px * var(--site-type, 1));
 }
 
-.ranking-pos {
+.stats-pos {
     font-family: var(--mono);
     color: var(--site-muted);
 }
 
-.ranking-name {
+.stats-name {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
 }
 
-.ranking-value {
+.stats-value {
     font-family: var(--mono);
     color: var(--site-fg);
 }
 
-.ranking-bar {
+.stats-bar {
     grid-column: 1 / -1;
     height: 4px;
     border-radius: 999px;
@@ -124,10 +124,92 @@
     overflow: hidden;
 }
 
-.ranking-bar i {
+.stats-bar i {
     display: block;
     height: 100%;
     border-radius: inherit;
     background: var(--rc, var(--site-accent));
+}
+
+/* Victory countdown and live standings at the top of the statistics tab. */
+.victory-banner {
+    margin-bottom: calc(8px * var(--site-space, 1));
+    padding: calc(6px * var(--site-space, 1)) calc(8px * var(--site-space, 1));
+    border: 1px solid var(--site-border);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--site-accent) 8%, var(--site-bg));
+}
+
+.victory-head {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 3px 6px;
+    margin-bottom: calc(4px * var(--site-space, 1));
+}
+
+.victory-title {
+    font-weight: 600;
+    font-size: calc(11px * var(--site-type, 1));
+}
+
+.victory-head .intel-help {
+    margin-left: auto;
+}
+
+.victory-line {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: calc(11px * var(--site-type, 1));
+    line-height: 1.6;
+}
+
+.victory-label {
+    min-width: 4em;
+    color: var(--site-muted);
+}
+
+.victory-flag {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    background: var(--vc, var(--site-muted));
+}
+
+.victory-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.victory-rank {
+    color: var(--site-muted);
+    font-size: calc(10px * var(--site-type, 1));
+}
+
+.victory-goal {
+    margin-left: auto;
+    color: var(--site-muted);
+    font-family: var(--mono);
+    font-size: calc(10px * var(--site-type, 1));
+    white-space: nowrap;
+}
+
+.victory-bar {
+    height: 4px;
+    margin-top: calc(4px * var(--site-space, 1));
+    border: 1px solid var(--border-muted);
+    border-radius: 999px;
+    background: var(--site-bg);
+    overflow: hidden;
+}
+
+.victory-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--vc, var(--site-accent));
 }
 

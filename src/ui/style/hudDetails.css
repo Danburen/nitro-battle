@@ -30,6 +30,15 @@
     color: var(--site-fg);
 }
 
+/* Stability carries its trend in the value slot; hide the now-empty delta. */
+.res-pill i:empty {
+    display: none;
+}
+
+.stability-arrow {
+    font-weight: 600;
+}
+
 /* Storage at capacity (FULL_STACK): gold beats resource/token colours and the delta tone. */
 .res-pill.full-stack,
 .res-pill.full-stack .game-text,

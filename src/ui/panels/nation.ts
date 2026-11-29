@@ -2,14 +2,15 @@ import type { GameEngine } from "../../game/engine.ts";
 import type { GameState } from "../../game/types/state.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import { t } from "../../i18n/index.ts";
-import { escapeHtml, html, rawHtml } from "../text.ts";
+import { html } from "../text.ts";
 import { PanelShell, panelHead } from "../panel.ts";
 import type { HelpSpec, PanelView } from "../panel.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
 import { nationOverviewBody, emptyNationStats, nationFigures, nationStatSteps, nationStats } from "../nation-info.ts";
 import type { NationStats } from "../nation-info.ts";
 import { runSlices } from "../slices.ts";
-import { scopedTexts } from "../view.ts";
+import { scopedTexts, trustedParts } from "../view.ts";
+import { victoryBanner } from "./victory.ts";
 
 /**
  * Standalone nation overview panel.
@@ -35,24 +36,25 @@ function nationTexts() {
 }
 type NationTexts = ReturnType<typeof nationTexts>;
 
-export type NationTab = "overview" | "ranking";
-export type RankingMetric = "industry" | "provinces" | "armies" | "infrastructure";
+export type NationTab = "overview" | "stats";
+export type StatsMetric = "industry" | "provinces" | "armies" | "infrastructure";
 
-const RANKING_METRICS: readonly RankingMetric[] = ["industry", "provinces", "armies", "infrastructure"];
+const STATS_METRICS: readonly StatsMetric[] = ["industry", "provinces", "armies", "infrastructure"];
 
-/** Nation tabs; the ranking tab is the shared leaderboard surface. */
+/** Nation tabs; the statistics tab is the shared leaderboard surface. */
 function nationTabs(tab: NationTab): string {
     const tabs: readonly [NationTab, string][] = [
         ["overview", t("panels.nation.tab.overview")],
-        ["ranking", t("panels.nation.tab.ranking")],
+        ["stats", t("panels.nation.tab.stats")],
     ];
-    return `<div class="nation-tabs" role="tablist">${tabs
-        .map(([id, label]) => `<button type="button" role="tab" data-nation-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? "active" : ""}">${escapeHtml(label)}</button>`)
-        .join("")}</div>`;
+    const rows = tabs.map(([id, label]) => html`<button type="button" role="tab" data-nation-tab="${id}" aria-selected="${tab === id}" class="${tab === id ? "active" : ""}">${label}</button>`).join("");
+    const parts = trustedParts({ rows });
+    return html`<div class="nation-tabs" role="tablist">${parts.rows}</div>`;
 }
 
-/** Leaderboard: flag + nation + value bar, sorted high to low. */
-export function rankingBody(state: GameState, metric: RankingMetric): string {
+/** Statistics tab: victory countdown, then flag + nation + value bar sorted high to low. */
+export function statsBody(state: GameState, metric: StatsMetric): string {
+    const text = scopedTexts("panels.nation.", { statsTitle: ["stats.title"] });
     const valueOf = (stats: ReturnType<typeof nationStats>): number => {
         if (metric === "industry") return stats.factories;
         if (metric === "provinces") return stats.provinces;
@@ -68,22 +70,28 @@ export function rankingBody(state: GameState, metric: RankingMetric): string {
         .sort((a, b) => b.value - a.value || a.id - b.id);
     const max = Math.max(1, ...rows.map((row) => row.value));
     const suffix = metric === "infrastructure" ? "%" : "";
-    const metrics = RANKING_METRICS
-        .map((id) => `<button type="button" role="tab" data-ranking-metric="${id}" aria-selected="${metric === id}" class="${metric === id ? "active" : ""}">${escapeHtml(t(`panels.nation.ranking.metric.${id}`))}</button>`)
+    const metrics = STATS_METRICS
+        .map((id) => {
+            const label = t(`panels.nation.stats.metric.${id}`);
+            return html`<button type="button" role="tab" data-stats-metric="${id}" aria-selected="${metric === id}" class="${metric === id ? "active" : ""}">${label}</button>`;
+        })
         .join("");
     const list = rows.map((row, index) => {
         const width = Math.max(2, Math.ceil(row.value / max * 100));
-        return `<div class="ranking-row">
-            <span class="ranking-pos">${index + 1}</span>
-            ${nationFlagHtmlFor(state, row.id, 18)}
-            <span class="ranking-name">${escapeHtml(row.name)}</span>
-            <span class="ranking-value">${row.value}${suffix}</span>
-            <span class="ranking-bar" style="--rc:${nationDisplayColor(state, row.id)}"><i style="width:${width}%"></i></span>
+        const parts = trustedParts({ flag: nationFlagHtmlFor(state, row.id, 18) });
+        return html`<div class="stats-row">
+            <span class="stats-pos">${index + 1}</span>
+            ${parts.flag}
+            <span class="stats-name">${row.name}</span>
+            <span class="stats-value">${row.value}${suffix}</span>
+            <span class="stats-bar" style="--rc:${nationDisplayColor(state, row.id)}"><i style="width:${width}%"></i></span>
         </div>`;
     }).join("");
-    return `<div class="ranking-head">${escapeHtml(t("panels.nation.ranking.title"))}</div>
-        <div class="ranking-metrics" role="tablist">${metrics}</div>
-        <div class="ranking-list">${list}</div>`;
+    const parts = trustedParts({ metrics, list, victory: victoryBanner(state) });
+    return html`${parts.victory}
+        <div class="stats-head">${text.statsTitle}</div>
+        <div class="stats-metrics" role="tablist">${parts.metrics}</div>
+        <div class="stats-list">${parts.list}</div>`;
 }
 
 function nationHead(name: string, color: string, text: NationTexts, options: NationPanelOptions): string {
@@ -105,10 +113,11 @@ export interface NationLoadingViewContext {
 /** Pure view builder for the initial loading state. */
 export function nationLoadingView(ctx: NationLoadingViewContext): PanelView {
     const text = nationTexts();
+    const parts = trustedParts({ flag: nationFlagHtmlFor(ctx.state, ctx.nationId, 30) });
     return {
         head: nationHead(ctx.name, ctx.color, text, ctx.options),
         bodyClass: "brief-body",
-        body: html`<div class="brief-title">${rawHtml(nationFlagHtmlFor(ctx.state, ctx.nationId, 30))}<span>${ctx.name}</span></div>
+        body: html`<div class="brief-title">${parts.flag}<span>${ctx.name}</span></div>
             <p class="micro-hint">${text.loading}</p>`,
     };
 }
@@ -130,7 +139,7 @@ export interface NationStatsViewContext {
     readonly color: string;
     readonly options: NationPanelOptions;
     readonly tab?: NationTab;
-    readonly metric?: RankingMetric;
+    readonly metric?: StatsMetric;
 }
 
 /** Pure view builder for fully gathered nation statistics. */
@@ -140,14 +149,20 @@ export function nationStatsView(ctx: NationStatsViewContext): PanelView {
     const tab = ctx.tab ?? "overview";
     const metric = ctx.metric ?? "industry";
     const footer = ctx.options.footer ? html`<p class="micro-hint">${ctx.options.footer}</p>` : "";
-    const detail = tab === "ranking" ? rankingBody(ctx.state, metric) : nationOverviewBody(ctx.state, ctx.stats);
+    const detail = tab === "stats" ? statsBody(ctx.state, metric) : nationOverviewBody(ctx.state, ctx.stats);
+    const parts = trustedParts({
+        flag: nationFlagHtmlFor(ctx.state, nation.id, 30),
+        tabs: nationTabs(tab),
+        detail,
+        footer,
+    });
     return {
         head: nationHead(nation.name, ctx.color, text, ctx.options),
         bodyClass: "brief-body",
-        body: html`<div class="brief-title">${rawHtml(nationFlagHtmlFor(ctx.state, nation.id, 30))}<span>${nation.name}</span></div>
-            ${rawHtml(nationTabs(tab))}
-            ${rawHtml(detail)}
-            ${rawHtml(footer)}`,
+        body: html`<div class="brief-title">${parts.flag}<span>${nation.name}</span></div>
+            ${parts.tabs}
+            ${parts.detail}
+            ${parts.footer}`,
     };
 }
 
@@ -160,25 +175,25 @@ export class NationPanel {
     private nationId: number | null = null;
     private stats: NationStats | null = null;
     private tab: NationTab = "overview";
-    private metric: RankingMetric = "industry";
+    private metric: StatsMetric = "industry";
 
     constructor(engine: GameEngine, el: HTMLElement, options: NationPanelOptions) {
         this.engine = engine;
         this.shell = new PanelShell(el);
         this.options = options;
         this.shell.el.addEventListener("click", (event) => {
-            const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-nation-tab],[data-ranking-metric]");
+            const target = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-nation-tab],[data-stats-metric]");
             if (!target) return;
             const tab = target.dataset.nationTab;
-            if (tab === "overview" || tab === "ranking") {
+            if (tab === "overview" || tab === "stats") {
                 this.tab = tab;
                 this.renderCurrent();
                 return;
             }
-            const metric = target.dataset.rankingMetric as RankingMetric | undefined;
-            if (metric && RANKING_METRICS.includes(metric)) {
+            const metric = target.dataset.statsMetric as StatsMetric | undefined;
+            if (metric && STATS_METRICS.includes(metric)) {
                 this.metric = metric;
-                this.tab = "ranking";
+                this.tab = "stats";
                 this.renderCurrent();
             }
         });

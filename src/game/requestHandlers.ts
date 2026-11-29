@@ -1,7 +1,7 @@
 /** Shared accept/decline/expire handling for pending diplomatic requests. */
 
 import { t } from "../i18n/index.ts";
-import { ALLIANCE_INVITE_COOLDOWN, joinAlliance } from "./alliance.ts";
+import { acceptDefensePactRequest, DEFENSE_PACT_COOLDOWN } from "./defensePact.ts";
 import type { GameCore } from "./core.ts";
 import { acceptTradeRequest } from "./trade.ts";
 import type { DiplomaticRequest, DiplomaticRequestKind } from "./types/diplomacy.ts";
@@ -36,16 +36,13 @@ function refuse(
 
 /** One row per request kind; adding a kind is one entry, not another branch. */
 const REQUEST_HANDLERS: Record<DiplomaticRequestKind, RequestHandler> = {
-    alliance: {
-        accept: (core, request) => {
-            const alliance = core.state.alliances.find((entry) => entry.id === request.allianceId);
-            return alliance !== undefined && joinAlliance(core, alliance, request.to);
-        },
+    "defense-pact": {
+        accept: (core, request) => acceptDefensePactRequest(core, request.from, request.to),
         decline: (core, request) => refuse(
-            core, request, core.state.allianceCooldown, ALLIANCE_INVITE_COOLDOWN, t("game.requests.alliance"),
+            core, request, core.state.defensePactCooldown, DEFENSE_PACT_COOLDOWN, t("game.requests.defense-pact"),
         ),
         expire: (state, request) => setPairCooldown(
-            state.allianceCooldown, request.from, request.to, state.day + ALLIANCE_INVITE_COOLDOWN,
+            state.defensePactCooldown, request.from, request.to, state.day + DEFENSE_PACT_COOLDOWN,
         ),
     },
     trade: {

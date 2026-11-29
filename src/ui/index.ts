@@ -5,7 +5,7 @@ import type { BuildingKind } from "../game/types/building.ts";
 import type { PolicyCategory } from "../game/types/policy.ts";
 import { nationDisplayColor } from "../game/access.ts";
 import { POLICY_LABELS, policyOption } from "../game/policy.ts";
-import { CLAIM_COST } from "../game/diplomacy.ts";
+import { claimCostOf } from "../game/diplomacy.ts";
 import { provinceBuildingCapacity, stateBuildingCapacity } from "../game/economy.ts";
 import { CONSTRUCTION_BLOCKED_COLOR, CONSTRUCTION_COLORS } from "../render/index.ts";
 import { RESOURCE_MAP_COLORS } from "../render/resources.ts";
@@ -29,7 +29,8 @@ import { handleDiplomacyAction, handleEconomyAction } from "./actions.ts";
 import { ConfirmDialog } from "./confirm.ts";
 import type { ConfirmSpec } from "./confirm.ts";
 import { MapLegend } from "./mapLegend.ts";
-import { setGameHtml, setGameText } from "./text.ts";
+import { setGameText } from "./text.ts";
+import { renderUiView } from "./view.ts";
 import { defaultHint } from "./layout.ts";
 import { t } from "../i18n/index.ts";
 import { clearActiveTokenContext, setActiveTokenContext } from "./tokenValues.ts";
@@ -89,15 +90,15 @@ export class GameUI implements UIContext {
 
         // `~` tokens read a derived view of engine.state; getters keep it live
         // across engine swaps and selection changes without a second store.
-        const ui = this;
+        const currentEngine = () => this.engine;
         const player = Math.max(0, engine.state.nations.findIndex((nation) => nation.isPlayer));
         setActiveTokenContext({
-            get state() { return ui.engine.state; },
+            get state() { return currentEngine().state; },
             player,
-            get selectedSite() { return ui.engine.state.selected; },
+            get selectedSite() { return currentEngine().state.selected; },
             get selectedState() {
-                const site = ui.engine.state.selected;
-                return site === null ? null : ui.engine.state.provinces[site]?.stateId ?? null;
+                const site = currentEngine().state.selected;
+                return site === null ? null : currentEngine().state.provinces[site]?.stateId ?? null;
             },
         });
 
@@ -131,7 +132,6 @@ export class GameUI implements UIContext {
         window.addEventListener("resize", this.onSettingsResize);
 
         this.hud.addEventListener("click", this.handleSidebar);
-        this.hud.addEventListener("change", this.handleSidebarChange);
         this.hud.addEventListener("input", this.handleSidebarInput);
         this.infoTabs.addEventListener("click", this.handleTabs);
         this.endOverlay.addEventListener("click", this.handleEndOverlay);
@@ -159,7 +159,6 @@ export class GameUI implements UIContext {
         window.removeEventListener("resize", this.onSettingsResize);
         this.closeSettings();
         this.hud.removeEventListener("click", this.handleSidebar);
-        this.hud.removeEventListener("change", this.handleSidebarChange);
         this.hud.removeEventListener("input", this.handleSidebarInput);
         this.infoTabs.removeEventListener("click", this.handleTabs);
         this.endOverlay.removeEventListener("click", this.handleEndOverlay);
@@ -200,7 +199,7 @@ export class GameUI implements UIContext {
     }
 
     private renderPendingRequests(): void {
-        setGameHtml(this.topRequests, pendingRequestsHtml(this.engine.state));
+        renderUiView(this.topRequests, { html: pendingRequestsHtml(this.engine.state) });
     }
 
     /** Shared dialog for every pending request icon; ignoring it leaves the offer to expire. */
@@ -417,14 +416,6 @@ export class GameUI implements UIContext {
                 title: t("misc.index.legend.resourceTitle"),
                 items: [
                     { label: t("misc.index.legend.raw"), icons: [{ name: "raw", color: RESOURCE_MAP_COLORS.raw }] },
-                    { label: t("misc.index.legend.strategic"), icons: [{ name: "strategic", color: RESOURCE_MAP_COLORS.strategic }] },
-                    {
-                        label: t("misc.index.legend.both"),
-                        icons: [
-                            { name: "raw", color: RESOURCE_MAP_COLORS.raw },
-                            { name: "strategic", color: RESOURCE_MAP_COLORS.strategic },
-                        ],
-                    },
                     { label: t("misc.index.legend.foodOrNone"), icons: [{ name: "food", color: RESOURCE_MAP_COLORS.food }] },
                 ],
             });
@@ -615,17 +606,6 @@ export class GameUI implements UIContext {
         }
     };
 
-    private readonly handleSidebarChange = (event: Event): void => {
-        const target = event.target as HTMLElement;
-        const select = target.closest<HTMLSelectElement>("[data-action='train-target']");
-        if (select) {
-            const orderId = Number(select.dataset.order);
-            const site = select.value === "" ? null : Number(select.value);
-            this.engine.setTrainDestination(orderId, site);
-            return;
-        }
-        };
-
     private readonly handleEndOverlay = (event: Event): void => {
         const target = (event.target as HTMLElement).closest<HTMLElement>("[data-end]");
         if (!target) return;
@@ -790,7 +770,8 @@ export class GameUI implements UIContext {
             });
             return;
         }
-        const net = (adds.length - cancels.length) * CLAIM_COST;
+        const claimCost = claimCostOf(this.engine.state, 0);
+        const net = (adds.length - cancels.length) * claimCost;
         const addLine = adds.length ? t("misc.index.claims.addList", { names: names(adds) }) : "";
         const cancelLine = cancels.length ? t("misc.index.claims.cancelList", { names: names(cancels) }) : "";
         this.confirmDialog.show({
@@ -800,7 +781,7 @@ export class GameUI implements UIContext {
                 sep: addLine && cancelLine ? "\n" : "",
                 cancels: cancelLine,
                 net: net > 0 ? -net : `+${-net}`,
-                cost: CLAIM_COST,
+                cost: claimCost,
             }),
             onConfirm: () => {
                 const result = this.expansion.applyDraft();
@@ -827,7 +808,7 @@ export class GameUI implements UIContext {
         const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
         if (!target) return;
         const action = target.dataset.action;
-        if (!action || action === "split-check") return;
+        if (!action) return;
         const select = target.closest<HTMLElement>("[data-diplo-card]")?.querySelector<HTMLSelectElement>("[data-diplo-state]");
         const mouse = event as MouseEvent;
         this.dispatchAction(action, target.dataset, {
@@ -857,7 +838,7 @@ export class GameUI implements UIContext {
 
     /** Single router for UI actions, driven by both DOM clicks and debug commands. */
     dispatchAction(action: string, data: UIDispatchData = {}, options: UIDispatchOptions = {}): boolean {
-        if (!action || action === "split-check") return false;
+        if (!action) return false;
 
         if (action === "tab") {
             const tab = data.tab as TabId | undefined;

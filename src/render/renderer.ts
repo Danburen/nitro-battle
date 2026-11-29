@@ -18,6 +18,7 @@ import type { Army } from "../game/types/organization.ts";
 import type { BuildingKind } from "../game/types/building.ts";
 import type { EngineEvent } from "../game/types/events.ts";
 import type { Province } from "../game/types/entities.ts";
+import { terrainCityOf } from "../game/regionType.ts";
 import type { UnitKind } from "../game/types/unit.ts";
 import type { GameEngine } from "../game/engine.ts";
 import { Camera } from "./camera.ts";
@@ -42,7 +43,7 @@ import { resourceTint } from "./resources.ts";
 import { iconVersion } from "./icons.ts";
 import type { ColorMode, MapMode, NationHighlight } from "./types.ts";
 export type { MapMode } from "./types.ts";
-import { drawTerrainDecorCell } from "./terrainDecor.ts";
+import { drawTerrainStampCell } from "./terrainDecor.ts";
 import { garrisonRelation, ownerName } from "../ui/common.ts";
 import { chipToken, escapeGameText } from "../ui/text.ts";
 import { t } from "../i18n/index.ts";
@@ -794,9 +795,6 @@ export class MapRenderer {
                             ? t("misc.render.combat.garrison", { count: garrisonLoss })
                             : t("misc.render.combat.defenders", { count: event.defenderLoss });
                 this.floats.push({ x: site.x + 12, y: site.y - 20, text: title, color: "#f85149", start: now, dur: 1050 });
-                if (event.attackerLoss > 0) {
-                    this.floats.push({ x: site.x - 16, y: site.y - 8, text: `-${event.attackerLoss}`, color: "#d29922", start: now + 120, dur: 950 });
-                }
                 break;
             }
             case "capture": {
@@ -901,12 +899,18 @@ export class MapRenderer {
             drawClaimLand(ctx, this.engine.state);
         } else {
             ctx.save();
-            ctx.globalAlpha = 0.8;
+            ctx.globalAlpha = 1;
             ctx.imageSmoothingEnabled = false;
             for (let from = 0; from < graph.cells.length; from += MapRenderer.CELL_CHUNK) {
                 const to = Math.min(graph.cells.length, from + MapRenderer.CELL_CHUNK);
                 for (let i = from; i < to; i++) {
-                    drawTerrainDecorCell(ctx, graph, terrain, graph.cells[i].site, this.tilt, this.tiltDepth);
+                    const site = graph.cells[i].site;
+                    const province = provinces[site];
+                    drawTerrainStampCell(
+                        ctx, graph, terrain, site,
+                        province ? terrainCityOf(province) : "none", this.tilt,
+                        this.camera.zoom > this.deepZoom,
+                    );
                 }
                 yield;
             }
@@ -1034,9 +1038,16 @@ export class MapRenderer {
             }
         }
 
-        ctx.globalAlpha = 0.8;
+        ctx.globalAlpha = 1;
         ctx.imageSmoothingEnabled = false;
-        for (const site of sites) drawTerrainDecorCell(ctx, graph, terrain, site, this.tilt, this.tiltDepth);
+        for (const site of sites) {
+            const province = provinces[site];
+            drawTerrainStampCell(
+                ctx, graph, terrain, site,
+                province ? terrainCityOf(province) : "none", this.tilt,
+                this.camera.zoom > this.deepZoom,
+            );
+        }
         for (const site of sites) this.paintProvinceTint(ctx, provinces[site]);
         ctx.globalAlpha = 1;
 
@@ -1102,7 +1113,9 @@ export class MapRenderer {
         this.updateTilt();
         // Coalesce partial-day events so cached fills and labels share the latest capacity.
         this.refreshConstructionOverlay();
-        const level = this.colorMode === "uniform" ? "u" : this.camera.zoom <= this.deepZoom ? "d" : "g";
+        const detail = this.camera.zoom > this.deepZoom;
+        const mode = this.colorMode === "uniform" ? "u" : detail ? "g" : "d";
+        const level = `${mode}-${detail ? 1 : 0}`;
         if (level !== this.colorLevel) {
             this.colorLevel = level;
             this.baseDirty = true;

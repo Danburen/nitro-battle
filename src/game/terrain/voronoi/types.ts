@@ -126,14 +126,6 @@ export interface VoronoiGraph {
     cellCost: number[];
 }
 
-export interface VoronoiStats {
-    siteCount: number;
-    vertexCount: number;
-    edgeCount: number;
-    cellCount: number;
-    totalArea: number;
-}
-
 export interface GraphOptions {
     /** Merge circumcenters closer than this distance. Default: 1e-7 * max(w, h). */
     mergeEpsilon?: number;

@@ -1,8 +1,8 @@
 import { t } from "../i18n/index.ts";
-import { tendencyProfileOf, tendencyTuning } from "./ai/tendencies.ts";
+import { effectsOf, tendencyProfileOf, tendencyTuning } from "./ai/tendencies.ts";
 import type { AITuning } from "./ai/types.ts";
-import { inSameAlliance, isProtectedRelation } from "./access.ts";
-import { applyAllianceWar } from "./alliance.ts";
+import { hasDefensePact, isProtectedRelation } from "./access.ts";
+import { applyDefensePactWar } from "./defensePact.ts";
 import { claimedStateOwners, fortifyClaimedState } from "./defense.ts";
 import type { GameCore } from "./core.ts";
 import { settlePeace, warGoalProgress, enforceWarGoal } from "./settlement.ts";
@@ -16,6 +16,17 @@ import type { DiplomaticDecision } from "./types/decision.ts";
 import type { GameState } from "./types/state.ts";
 
 export const CLAIM_COST = 8;
+
+/** Tendency-adjusted price of adding or cancelling one state claim. */
+export function claimCostOf(state: GameState, nation: number): number {
+    return Math.max(1, CLAIM_COST + effectsOf(state.nations[nation]?.tendency).claimCostDelta);
+}
+
+/** Tendency-adjusted days needed to prepare a conquest or annexation casus belli. */
+export function warPrepDays(state: GameState, nation: number, kind: DiplomaticActionKind): number {
+    return Math.max(1, DIPLOMATIC_PROFILES[kind].days + effectsOf(state.nations[nation]?.tendency).prepDaysDelta);
+}
+
 export const DIPLOMATIC_PROFILES = {
     conquest: {
         get label() { return t("game.diplomacy.conquest"); },
@@ -78,19 +89,19 @@ export function isPlayerState(state: GameState, stateId: number): boolean {
     });
 }
 
-/** Claims on allied territory matter to the player even without a core or direct owner. */
+/** Claims on pact territory matter to the player even without a core or direct owner. */
 function isFriendlyState(state: GameState, stateId: number): boolean {
     const region = state.states[stateId];
     if (!region) return false;
     return region.provinces.some((site) => {
         const province = state.provinces[site];
-        return inSameAlliance(state, 0, province.owner) || inSameAlliance(state, 0, province.legalOwner);
+        return hasDefensePact(state, 0, province.owner) || hasDefensePact(state, 0, province.legalOwner);
     });
 }
 
 export function canClaimState(state: GameState, nation: number, stateId: number): boolean {
     if (state.winner !== null || !livingNation(state, nation) || !validState(state, stateId)) return false;
-    if (hasStateClaim(state, nation, stateId) || !(state.nations[nation].politicalPower >= CLAIM_COST)) return false;
+    if (hasStateClaim(state, nation, stateId) || !(state.nations[nation].politicalPower >= claimCostOf(state, nation))) return false;
     const provinces = state.states[stateId].provinces.map((site) => state.provinces[site]);
     if (!provinces.some((province) => province.legalOwner !== nation && province.legalOwner !== NEUTRAL &&
         state.nations[province.legalOwner] !== undefined)) return false;
@@ -136,7 +147,7 @@ export function stateSummary(state: GameState, stateId: number): StateSummary | 
 export function claimState(core: GameCore, nation: number, stateId: number): boolean {
     const state = core.state;
     if (!canClaimState(state, nation, stateId)) return false;
-    state.nations[nation].politicalPower -= CLAIM_COST;
+    state.nations[nation].politicalPower -= claimCostOf(state, nation);
     state.claims.push({ nation, stateId });
     const name = state.states[stateId].name;
     core.log(t("game.diplomacy.claim", { nation: core.nationChip(nation), state: name }), "diplo", nation);
@@ -179,7 +190,7 @@ export function cancelClaim(core: GameCore, nation: number, stateId: number): bo
     if (!canCancelStateClaim(state, nation, stateId)) return false;
     const index = state.claims.findIndex((claim) => claim.nation === nation && claim.stateId === stateId);
     state.claims.splice(index, 1);
-    state.nations[nation].politicalPower += CLAIM_COST;
+    state.nations[nation].politicalPower += claimCostOf(state, nation);
     core.log(t("game.diplomacy.cancelClaim", {
         nation: core.nationChip(nation), state: state.states[stateId].name,
     }), "diplo", nation);
@@ -280,7 +291,7 @@ export function prepareDiplomaticAction(
     if (!canPrepareDiplomaticAction(state, nation, kind, target, stateId)) return false;
     advanceDiplomacy(core);
     const profile = DIPLOMATIC_PROFILES[kind];
-    const readyDay = state.day + profile.days;
+    const readyDay = state.day + warPrepDays(state, nation, kind);
     state.nations[nation].politicalPower -= profile.cost;
     state.diplomaticActions.push({
         id: state.nextDiplomaticActionId++, nation, target, kind, stateId,
@@ -458,9 +469,9 @@ export function startWar(core: GameCore, aggressor: number, defender: number, ac
     setWar(state, aggressor, defender, true);
     // Declaring adds a further hit on top of the shared war-pair penalty.
     shiftStability(state.nations[aggressor], -STABILITY_DECLARATION_SHIFT);
-    // Allies join on both sides; collect them all for one log headline.
+    // Only the defender's pact partners are pulled in; offensive wars stay bilateral.
     const participants = new Set<number>();
-    for (const id of applyAllianceWar(core, aggressor, defender, true)) participants.add(id);
+    for (const id of applyDefensePactWar(core, aggressor, defender, true)) participants.add(id);
     participants.delete(aggressor);
     participants.delete(defender);
     const joined = [...participants];

@@ -2,7 +2,7 @@
 
 import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
-import { decideAllianceInvite, decideJoinRequest } from "./alliance.ts";
+import { decideDefensePact } from "./defensePact.ts";
 import { decideTrade, TRADE_AGREEMENT_DAYS } from "./trade.ts";
 import { acceptDiplomaticRequest } from "./requestHandlers.ts";
 import { REQUEST_COOLDOWN_DAYS, REQUEST_LABEL, setRequestCooldown } from "./requests.ts";
@@ -18,10 +18,10 @@ function decisionFor(request: DiplomaticRequest, core: GameCore): DiplomaticDeci
             return decideTrade(state, request.to, request.from, {
                 kind: request.tradeKind, give: request.tradeGive, receive: request.tradeReceive,
             }, request.tradeDays ?? TRADE_AGREEMENT_DAYS);
-        case "alliance":
+        case "defense-pact":
             return request.to === 0
-                ? decideJoinRequest(state, request.from, 0)
-                : decideAllianceInvite(state, 0, request.to);
+                ? decideDefensePact(state, request.from, 0)
+                : decideDefensePact(state, 0, request.to);
         default:
             return null;
     }

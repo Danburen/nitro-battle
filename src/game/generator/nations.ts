@@ -6,6 +6,7 @@ import { NEUTRAL } from "../types/world.ts";
 import { START_FUNDS, START_INDUSTRY, START_MANPOWER, START_PP, START_RESOURCES, START_STABILITY } from "../types/economy.ts";
 import { NATION_COUNT_MAX } from "../../types/settings.ts";
 import type { Nation, Province, StateRegion } from "../types/entities.ts";
+import type { AITendencyId } from "../ai/types.ts";
 import { aiTendencyDeck } from "../ai/tendencies.ts";
 import { makeCity } from "./cities.ts";
 import type { NameGenerator } from "./names.ts";
@@ -261,6 +262,7 @@ export function generateNations(
     rand: LCGRandom,
     names: NameGenerator,
     seed: number,
+    playerTendency: AITendencyId = "balanced",
 ): Nation[] {
     const candidates = [...new Set(mainland.map((site) => provinces[site].stateId))];
     const count = Math.min(nationCount, candidates.length, NATION_COUNT_MAX);
@@ -272,12 +274,12 @@ export function generateNations(
         for (const site of region.provinces) provinces[site].owner = owners[region.id];
     }
     const colors = nationColors(capitals.length, rand);
-    // A shuffled deck gives every nation a stable temperament without touching the world RNG.
-    const tendencies = aiTendencyDeck(seed);
+    // The player fixes nation 0; the shuffled deck deals the rest without touching the world RNG.
+    const tendencies = aiTendencyDeck(seed).filter((id) => id !== playerTendency);
     const nations = capitals.map((id, nation) => {
         const capital = states[id].center;
         makeCity(provinces[capital], true);
-        const tendency = tendencies[nation % tendencies.length];
+        const tendency = nation === 0 ? playerTendency : tendencies[(nation - 1) % tendencies.length];
         return {
             id: nation,
             name: names.nationName(),
@@ -290,7 +292,6 @@ export function generateNations(
             industry: START_INDUSTRY,
             raw: START_RESOURCES.raw,
             food: START_RESOURCES.food,
-            strategic: START_RESOURCES.strategic,
             politicalPower: START_PP,
             stability: START_STABILITY,
             policies: { ...DEFAULT_POLICIES },

@@ -63,10 +63,6 @@ export function supplyLevel(state: GameState, site: number): number {
     return ensureSupply(state).level[site];
 }
 
-export function supplyDistance(state: GameState, site: number): number {
-    return ensureSupply(state).distance[site];
-}
-
 /** Org and garrison recovery speed only; combat strength never reads supply. */
 export function supplyRecoveryFactor(state: GameState, site: number): number {
     const level = Math.max(0, Math.min(1, supplyLevel(state, site)));

@@ -64,7 +64,6 @@ test("promoting a generated nation rewrites every nation-indexed structure", () 
         state.provinces[site].owner === chosen && state.provinces[site].legalOwner === chosen &&
         state.provinces[site].coreNation === chosen));
     assert.equal(state.selected, null);
-    assert.equal(state.selectedArmyId, null);
 
     const engine = new GameEngine(state);
     assert.equal(engine.controllers.length, state.nations.length - 1);

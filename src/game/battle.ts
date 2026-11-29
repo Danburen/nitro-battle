@@ -6,9 +6,7 @@ import type { Province } from "./types/entities.ts";
 export const GARRISON_RECOVERY_RATE = 0.05;
 export const FORT_GARRISON_RECOVERY_RATE = 0.08;
 export const FORT_GARRISON_CAPACITY_MULTIPLIER = 1.5;
-export const FORT_GARRISON_DAMAGE_MULTIPLIER = 1.25;
 export const FORT_GARRISON_INCOMING_MULTIPLIER = 0.8;
-export const GARRISON_DEFENSE_FACTOR = 0.5;
 
 export function garrisonRecoveryRate(province: Province): number {
     return province.buildings.includes("fort") ? FORT_GARRISON_RECOVERY_RATE : GARRISON_RECOVERY_RATE;

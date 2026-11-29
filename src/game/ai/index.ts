@@ -4,11 +4,20 @@ export {
     AI_TENDENCY_IDS,
     DEFAULT_AI_TENDENCY,
     aiTendencyDeck,
+    combatPolicyOf,
     tendencyHelpBody,
     tendencyProfileOf,
     tendencyTraits,
     tendencyTuning,
     tendencyTuningOf,
 } from "./tendencies.ts";
-export type { AITrait, AITraitTone } from "./tendencies.ts";
-export type { AIAction, AIController, AITendencyId, AITendencyProfile, AITuning } from "./types.ts";
+export type {
+    AIAction,
+    AIController,
+    AICombatPolicy,
+    AITendencyId,
+    AITendencyProfile,
+    AITrait,
+    AITraitTone,
+    AITuning,
+} from "./tendencies.ts";

@@ -1,5 +1,5 @@
 import { periodicDistance } from "./voronoi/geometry.ts";
-import type { Vec2, VoronoiGraph } from "./voronoi/types.ts";
+import type { VoronoiGraph } from "./voronoi/types.ts";
 
 export interface PathOptions {
     /**
@@ -15,17 +15,6 @@ export interface PathOptions {
      * on a blocked cell can still leave it).
      */
     passable?: ArrayLike<boolean | number>;
-}
-
-/** A portal crossed when moving from one cell to the next. */
-export interface PathPortal {
-    from: number;
-    to: number;
-    /** Voronoi edge id; -1 for an unbounded hull edge. */
-    edge: number;
-    /** Portal endpoints in the local frame of the `from` cell. */
-    a: Vec2;
-    b: Vec2;
 }
 
 class MinHeap {
@@ -156,47 +145,3 @@ function reconstructPath(cameFrom: Int32Array, goal: number): number[] {
     return path;
 }
 
-/**
- * Convert a cell path into the portals crossed by the path.
- *
- * Portal endpoints live in the local frame of the cell being left. Adjacent
- * cells may use different tile frames, so a smoothing pass should align them
- * before running funnel/string-pulling.
- */
-export function cellPathToPortals(
-    graph: VoronoiGraph,
-    path: readonly number[],
-): PathPortal[] {
-    const portals: PathPortal[] = [];
-
-    for (let i = 0; i + 1 < path.length; i++) {
-        const from = path[i];
-        const to = path[i + 1];
-        const cell = graph.cells[from];
-        const index = cell.neighbors.indexOf(to);
-
-        if (index >= 0 && index < cell.edges.length) {
-            const next = index + 1 < cell.polygon.length ? index + 1 : 0;
-            portals.push({
-                from,
-                to,
-                edge: cell.edges[index],
-                a: cell.polygon[index],
-                b: cell.polygon[next],
-            });
-            continue;
-        }
-
-        // Unbounded hull crossing: there is no finite portal.
-        const nav = graph.adjacency[from].find((edge) => edge.site === to);
-        portals.push({
-            from,
-            to,
-            edge: nav ? nav.portal : -1,
-            a: cell.centroid,
-            b: cell.centroid,
-        });
-    }
-
-    return portals;
-}

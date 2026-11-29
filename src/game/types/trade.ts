@@ -1,7 +1,7 @@
 /** Trade treaties: what each side offers, how often, and how long the deal runs. */
 
 /** Tradable resources. Funds and manpower are gated per treaty kind; political power is never tradable. */
-export type TradeResource = "funds" | "manpower" | "industry" | "raw" | "food" | "strategic";
+export type TradeResource = "funds" | "manpower" | "industry" | "raw" | "food";
 
 export type TradeKind = "exchange" | "purchase" | "mercenary" | "aid";
 

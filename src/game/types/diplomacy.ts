@@ -1,4 +1,4 @@
-/** War goals, diplomatic actions, alliances, requests and AI willingness decisions. */
+/** War goals, diplomatic actions, defense pacts, requests and AI willingness decisions. */
 
 import type { TradeKind, TradeTransfer } from "./trade.ts";
 
@@ -31,15 +31,15 @@ export interface War {
     startedDay: number;
 }
 
-/** A one-leader defensive/offensive camp. Membership is unique per nation. */
-export interface Alliance {
+/** Bilateral defensive pact: if one side is attacked, the other joins the defender. */
+export interface DefensePact {
     readonly id: number;
-    leader: number;
-    readonly members: number[];
-    readonly createdDay: number;
+    readonly a: number;
+    readonly b: number;
+    readonly signedDay: number;
 }
 
-export type DiplomaticRequestKind = "alliance" | "trade";
+export type DiplomaticRequestKind = "defense-pact" | "trade";
 
 /** A pending offer addressed to the player; AI-to-AI offers resolve immediately. */
 export interface DiplomaticRequest {
@@ -47,7 +47,7 @@ export interface DiplomaticRequest {
     readonly kind: DiplomaticRequestKind;
     readonly from: number;
     readonly to: number;
-    readonly allianceId?: number;
+    readonly pactId?: number;
     /** Trade proposal attached to a `trade` request, oriented from proposer (`from`) to receiver (`to`). */
     readonly tradeKind?: TradeKind;
     readonly tradeGive?: readonly TradeTransfer[];

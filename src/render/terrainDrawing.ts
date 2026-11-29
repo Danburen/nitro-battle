@@ -5,17 +5,9 @@
  * run directly in Node.
  */
 
-import {
-    BIOME_PROFILES,
-    BIOME_VALUES,
-    Biome,
-    classifyBiome,
-    computeSnowCover,
-    computeTemperature,
-    TerrainField,
-} from "../game/terrain/biome.ts";
-import type { BiomeMap, TerrainFieldOptions } from "../game/terrain/biome.ts";
-import type { Domain, Vec2, VoronoiGraph } from "../game/terrain/voronoi/index.ts";
+import { BIOME_PROFILES, BIOME_VALUES } from "../game/terrain/biome.ts";
+import type { BiomeMap } from "../game/terrain/biome.ts";
+import type { Vec2, VoronoiGraph } from "../game/terrain/voronoi/index.ts";
 
 const BIOME_RGB = BIOME_VALUES.map((biome) => hexToRgb(BIOME_PROFILES[biome].color));
 
@@ -75,54 +67,6 @@ export function drawBiomes(
             : "rgba(255, 255, 255, 0.5)";
         fillWrappedPolygon(ctx, cell.polygon, graph, width, height);
     }
-}
-
-/** Render the final biome map one pixel at a time. */
-export function drawPixelTerrain(
-    ctx: CanvasRenderingContext2D,
-    width: number,
-    height: number,
-    seed: number,
-    options: TerrainFieldOptions = {},
-    season = 0,
-): void {
-    if (width <= 0 || height <= 0) return;
-
-    const domain: Domain = { width, height, periodicX: true, periodicY: true };
-    const field = new TerrainField(domain, seed, options);
-    const image = ctx.createImageData(width, height);
-    const data = image.data;
-
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            const sample = field.sample({ x: x + 0.5, y: y + 0.5 });
-            const biome = classifyBiome(sample.elevation, sample.moisture);
-            const temperature = computeTemperature(sample.elevation, season);
-            const snow = biome === Biome.OCEAN
-                ? 0
-                : computeSnowCover(temperature, sample.moisture);
-            const rgb = applySnow(
-                shade(BIOME_RGB[biome], sample.elevation),
-                snow,
-            );
-            const index = (y * width + x) * 4;
-
-            data[index] = rgb[0];
-            data[index + 1] = rgb[1];
-            data[index + 2] = rgb[2];
-            data[index + 3] = 255;
-        }
-    }
-
-    ctx.putImageData(image, 0, 0);
-}
-
-export interface VoronoiRenderOptions {
-    fill?: boolean;
-    edges?: boolean;
-    points?: boolean;
-    fillAlpha?: number;
-    hueOffset?: number;
 }
 
 export function fillWrappedPolygon(
@@ -223,118 +167,6 @@ export function drawWrappedLine(
     }
 }
 
-/** Draw a dot per site. The 0.01 offset keeps round line caps visible. */
-export function drawSites(
-    ctx: CanvasRenderingContext2D,
-    sites: readonly Vec2[],
-): void {
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-
-    for (const p of sites) {
-        ctx.moveTo(p.x + 0.01, p.y);
-        ctx.lineTo(p.x, p.y);
-    }
-
-    ctx.stroke();
-}
-
-/** Draw each Delaunay edge once, as the background mesh. */
-export function drawDelaunayEdges(
-    ctx: CanvasRenderingContext2D,
-    graph: VoronoiGraph,
-    color: string,
-    width: number,
-    height: number,
-): void {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
-    ctx.lineCap = "butt";
-    ctx.beginPath();
-
-    const { periodicX, periodicY } = graph.domain;
-
-    for (let site = 0; site < graph.sites.length; site++) {
-        const a = graph.sites[site];
-
-        for (const edge of graph.adjacency[site]) {
-            // The adjacency list is symmetric; draw each pair once.
-            if (edge.site <= site) continue;
-            drawWrappedLine(
-                ctx,
-                a,
-                { x: a.x + edge.dx, y: a.y + edge.dy },
-                width,
-                height,
-                periodicX,
-                periodicY,
-                false,
-            );
-        }
-    }
-
-    ctx.stroke();
-}
-
-export function drawVoronoi(
-    ctx: CanvasRenderingContext2D,
-    graph: VoronoiGraph,
-    width: number,
-    height: number,
-    options: VoronoiRenderOptions = {},
-): void {
-    const fill = options.fill ?? true;
-    const edges = options.edges ?? true;
-    const fillAlpha = options.fillAlpha ?? 0.15;
-    const hueOffset = options.hueOffset ?? 0;
-
-    if (fill) {
-        for (const cell of graph.cells) {
-            if (!cell.bounded) continue;
-            const hue = (cell.site * 47 + hueOffset) % 360;
-            ctx.fillStyle = `hsla(${hue}, 70%, 60%, ${fillAlpha})`;
-            fillWrappedPolygon(ctx, cell.polygon, graph, width, height);
-        }
-    }
-
-    if (edges) {
-        ctx.strokeStyle = "rgba(51, 65, 85, 0.55)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-
-        const { periodicX } = graph.domain;
-
-        for (const edge of graph.edges) {
-            drawWrappedLine(
-                ctx,
-                graph.vertices[edge.a],
-                graph.vertices[edge.b],
-                width,
-                height,
-                periodicX,
-            );
-        }
-
-        ctx.stroke();
-    }
-
-    if (options.points) {
-        ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-
-        for (const p of graph.sites) {
-            ctx.moveTo(p.x + 0.01, p.y);
-            ctx.lineTo(p.x, p.y);
-        }
-
-        ctx.stroke();
-    }
-}
-
 function hexToRgb(hex: string): readonly [number, number, number] {
     const value = Number.parseInt(hex.slice(1), 16);
 
@@ -359,17 +191,3 @@ function shade(
     ];
 }
 
-function applySnow(
-    rgb: readonly [number, number, number],
-    snowCover: number,
-): readonly [number, number, number] {
-    if (snowCover === 0) return rgb;
-
-    const alpha = snowCover >= 2 ? 0.9 : 0.5;
-
-    return [
-        Math.round(rgb[0] * (1 - alpha) + 255 * alpha),
-        Math.round(rgb[1] * (1 - alpha) + 255 * alpha),
-        Math.round(rgb[2] * (1 - alpha) + 255 * alpha),
-    ];
-}

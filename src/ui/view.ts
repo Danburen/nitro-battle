@@ -98,9 +98,6 @@ export interface UiView {
     readonly html: string;
 }
 
-/** Pure builder: explicit inputs in, view out. Never touches the DOM. */
-export type UiViewBuilder<C, V extends UiView = UiView> = (ctx: C) => V;
-
 /** The single DOM write path for a `UiView`. */
 export function renderUiView(el: HTMLElement, view: UiView): void {
     setGameHtml(el, view.html);

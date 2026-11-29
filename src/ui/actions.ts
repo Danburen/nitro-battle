@@ -1,7 +1,7 @@
 import type { UIContext, UIDispatchData, UIDispatchOptions } from "./context.ts";
-import { CLAIM_COST } from "../game/diplomacy.ts";
-import { ALLIANCE_CREATE_COST } from "../game/alliance.ts";
-import { REQUEST_COOLDOWN_DAYS, requestCooldownDays } from "../game/requests.ts";
+import { claimCostOf } from "../game/diplomacy.ts";
+import { DEFENSE_PACT_COOLDOWN } from "../game/defensePact.ts";
+import { requestCooldownDays } from "../game/requests.ts";
 import type { DiplomaticRequestKind } from "../game/types/diplomacy.ts";
 import { t } from "../i18n/index.ts";
 import { proposalCooldownTip } from "./trade.ts";
@@ -42,16 +42,6 @@ export function handleEconomyAction(ctx: UIContext, action: string, data: UIDisp
         return true;
     }
 
-    if (action === "train-cancel") {
-        if (ctx.engine.cancelTrain(Number(data.order))) {
-            ctx.sound.play("select");
-            ctx.toast(t("actions.economy.train.cancel.success"));
-        } else {
-            ctx.sound.play("error");
-        }
-        return true;
-    }
-
     if (action === "build-cancel") {
         if (ctx.engine.cancelBuild(Number(data.order))) {
             ctx.sound.play("select");
@@ -70,8 +60,7 @@ export function handleDiplomacyAction(ctx: UIContext, action: string, data: UIDi
     if (![
         "claim-state", "claim-cancel", "claim-locate", "prepare-diplomacy", "cancel-diplomacy", "declare", "enforce-war-goal",
         "propose-peace", "accept-peace", "reject-peace",
-        "respond-request", "create-alliance", "invite-alliance", "join-alliance",
-        "leave-alliance",
+        "respond-request", "propose-defense-pact", "break-defense-pact",
     ].includes(action)) return false;
 
     const state = ctx.engine.state;
@@ -107,7 +96,7 @@ export function handleDiplomacyAction(ctx: UIContext, action: string, data: UIDi
         if (stateId === null) fail(t("actions.diplomacy.claim.cancel.invalidState"));
         else if (ctx.engine.cancelClaim(stateId)) {
             ctx.sound.play("select");
-            ctx.toast(t("actions.diplomacy.claim.cancel.success", { name: state.states[stateId].name, cost: CLAIM_COST }));
+            ctx.toast(t("actions.diplomacy.claim.cancel.success", { name: state.states[stateId].name, cost: claimCostOf(state, 0) }));
         } else fail(t("actions.diplomacy.claim.cancel.fail"));
     } else if (action === "claim-locate") {
         if (stateId === null) fail(t("actions.diplomacy.claim.locate.invalidState"));
@@ -150,39 +139,25 @@ export function handleDiplomacyAction(ctx: UIContext, action: string, data: UIDi
             ctx.sound.play("select");
             ctx.toast(accept ? t("actions.diplomacy.request.accepted") : t("actions.diplomacy.request.rejected"));
         } else fail(t("actions.diplomacy.request.fail"));
-    } else if (action === "create-alliance") {
+    } else if (action === "propose-defense-pact") {
+        if (!Number.isInteger(nationId)) fail(t("actions.diplomacy.defensePact.invalidTarget"));
+        else if (ctx.engine.proposeDefensePact(nationId)) {
+            ctx.toast(t("actions.diplomacy.defensePact.propose.success", { nation: nationName }));
+        } else {
+            proposalFail("defense-pact", nationId, t("actions.diplomacy.defensePact.propose.fail"));
+        }
+    } else if (action === "break-defense-pact") {
         ctx.confirm({
-            title: t("actions.diplomacy.alliance.create.title"),
-            body: t("actions.diplomacy.alliance.create.body", { cost: ALLIANCE_CREATE_COST }),
-            confirmLabel: t("actions.diplomacy.alliance.create.confirm"),
-            onConfirm: () => {
-                if (ctx.engine.createAlliance()) ctx.toast(t("actions.diplomacy.alliance.create.success"));
-                else {
-                    ctx.sound.play("error");
-                    ctx.toast(t("actions.diplomacy.alliance.create.fail"));
-                }
-            },
-        });
-    } else if (action === "invite-alliance") {
-        if (!Number.isInteger(nationId)) fail(t("actions.diplomacy.alliance.invite.invalidTarget"));
-        else if (ctx.engine.inviteToAlliance(nationId)) ctx.toast(t("actions.diplomacy.alliance.invite.success"));
-        else proposalFail("alliance", nationId, t("actions.diplomacy.alliance.invite.fail"));
-    } else if (action === "join-alliance") {
-        const leaderId = Number(data.leader);
-        if (!Number.isInteger(leaderId)) fail(t("actions.diplomacy.alliance.join.invalidLeader"));
-        else if (ctx.engine.requestJoinAlliance(leaderId)) ctx.toast(t("actions.diplomacy.alliance.join.success"));
-        else proposalFail("alliance", leaderId, t("actions.diplomacy.alliance.join.fail", { days: REQUEST_COOLDOWN_DAYS }));
-    } else if (action === "leave-alliance") {
-        ctx.confirm({
-            title: t("actions.diplomacy.alliance.leave"),
-            body: t("actions.diplomacy.alliance.leave.body", { days: REQUEST_COOLDOWN_DAYS }),
-            confirmLabel: t("actions.diplomacy.alliance.leave"),
+            title: t("actions.diplomacy.defensePact.break.title", { nation: nationName }),
+            body: t("actions.diplomacy.defensePact.break.body", { nation: nationName, days: DEFENSE_PACT_COOLDOWN }),
+            confirmLabel: t("actions.diplomacy.defensePact.break.confirm"),
             danger: true,
             onConfirm: () => {
-                if (ctx.engine.leaveAlliance()) ctx.toast(t("actions.diplomacy.alliance.leave.success"));
-                else {
+                if (ctx.engine.breakDefensePact(nationId)) {
+                    ctx.toast(t("actions.diplomacy.defensePact.break.success", { nation: nationName }));
+                } else {
                     ctx.sound.play("error");
-                    ctx.toast(t("actions.diplomacy.alliance.leave.fail"));
+                    ctx.toast(t("actions.diplomacy.defensePact.break.fail", { nation: nationName }));
                 }
             },
         });

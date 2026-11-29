@@ -9,7 +9,7 @@ import { UNIT_PROFILES, UnitKind } from "../types/unit.ts";
 import type { GameState } from "../types/state.ts";
 import type { ProvinceBuildingKind, StateBuildingKind } from "../types/building.ts";
 import type { UnitKind as UnitKindType } from "../types/unit.ts";
-import { tendencyProfileOf } from "./tendencies.ts";
+import { tendencyProfileOf, tendencyTuning } from "./tendencies.ts";
 import type { AIAction, AIController, AITendencyProfile } from "./types.ts";
 
 const FUNDS_RESERVE = 150;
@@ -101,8 +101,9 @@ export class StandardAI implements AIController {
             industry -= cost.costIndustry;
             return true;
         };
-        const defensive = profile.defense >= 4;
-        const economyFirst = profile.id === "trader" || (profile.id === "pacifist");
+        const fortAppetite = tendencyTuning(profile).fortAppetite;
+        const defensive = fortAppetite >= 0.75;
+        const economyFirst = profile.alliance >= 4 && profile.aggression <= 2;
         const regions = state.states.filter((region) => state.provinces[region.center].owner === this.nationId)
             .sort((a, b) => a.factories - b.factories || a.id - b.id);
         for (const region of regions) {
@@ -146,7 +147,6 @@ export class StandardAI implements AIController {
         const rates = resourceRates(state, this.nationId);
         // Armies eat food every day; a food deficit means no new regiments.
         if (rates.food < 0) return [];
-        const strategicTight = rates.strategic < 0;
 
         const claimedSites = claimedDefenseSites(state, this.nationId);
         const cities = state.provinces
@@ -169,8 +169,6 @@ export class StandardAI implements AIController {
             let kind: UnitKindType = UnitKind.INFANTRY;
             if (roll < artilleryBias) kind = UnitKind.ARTILLERY;
             else if (roll < artilleryBias + armourBias) kind = UnitKind.TANK;
-            // Armoured and artillery regiments burn strategic resources daily.
-            if (strategicTight) kind = UnitKind.INFANTRY;
             if (!canTrain(state, this.nationId, kind)) kind = UnitKind.INFANTRY;
             if (!canTrain(state, this.nationId, kind)) continue;
             const unitProfile = UNIT_PROFILES[kind];

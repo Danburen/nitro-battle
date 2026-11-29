@@ -32,7 +32,7 @@ export function snapshotState(state: GameState): Record<string, unknown> {
             industry: nation.industry,
             raw: nation.raw,
             food: nation.food,
-            strategic: nation.strategic,
+
             politicalPower: nation.politicalPower,
             stability: nation.stability,
         })),
@@ -44,13 +44,14 @@ export function snapshotState(state: GameState): Record<string, unknown> {
             org: army.org,
             regiments: army.regiments.length,
         })),
-        deployments: state.deployments.map((order) => ({ ...order })),
+
         construction: state.construction.map((order) => ({ ...order })),
         wars: state.wars.map((war) => ({ ...war })),
-        alliances: state.alliances.map((alliance) => ({
-            id: alliance.id,
-            leader: alliance.leader,
-            members: [...alliance.members],
+        defensePacts: state.defensePacts.map((pact) => ({
+            id: pact.id,
+            a: pact.a,
+            b: pact.b,
+            signedDay: pact.signedDay,
         })),
         claims: state.claims.map((claim) => ({ ...claim })),
         tradeAgreements: state.tradeAgreements.map((agreement) => ({ ...agreement })),

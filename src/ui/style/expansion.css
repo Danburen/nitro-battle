@@ -76,7 +76,7 @@
     filter: grayscale(0.8);
 }
 
-/* AI temperament: a plain label plus the shared [i] tooltip. */
+/* Detail surfaces: a compact stance chip plus its [i] explainer. */
 .tendency-name {
     color: var(--site-fg);
     font-weight: 600;
