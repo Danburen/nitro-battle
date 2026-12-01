@@ -136,8 +136,6 @@ function checkOpening(state: GameState): void {
     assert.equal(state.seasonIndex, 0);
     assert.ok(state.war.every((row) => row.every((atWar) => !atWar)));
     assert.deepEqual([state.construction, state.defensePacts, state.diplomaticRequests], [[], [], []]);
-    assert.ok(state.supply && !state.supplyDirty);
-    assert.ok([...state.supply.level].every(Number.isFinite));
     assert.equal(new Set([...provinces, ...states].map((entry) => entry.name)).size, provinces.length + states.length);
 }
 

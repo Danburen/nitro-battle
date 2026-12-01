@@ -3,6 +3,7 @@ import type { TerrainCity } from "../game/regionType.ts";
 import type { Vec2, VoronoiGraph } from "../game/terrain/voronoi/index.ts";
 import { addWrappedPolygonPath } from "./geometry.ts";
 import { terrainStamp, terrainVariantOf } from "./terrainSlices.ts";
+import type { TerrainStamp } from "./terrainSlices.ts";
 
 function cellRadius(polygon: readonly Vec2[], center: Vec2): number {
     let radius = 0;
@@ -13,22 +14,24 @@ function cellRadius(polygon: readonly Vec2[], center: Vec2): number {
     return radius;
 }
 
-/**
- * Paint one Voronoi cell with the shared pixel-slice terrain art. Ground is
- * clipped to the cell polygon and object layers only appear once the camera is
- * close enough to make out individual props.
- */
-export function drawTerrainStampCell(
-    ctx: CanvasRenderingContext2D,
+interface StampPlacement {
+    readonly stamp: TerrainStamp;
+    readonly center: Vec2;
+    readonly scale: number;
+    readonly offsets: readonly [number, number][];
+    readonly width: number;
+    readonly height: number;
+}
+
+function placementFor(
     graph: VoronoiGraph,
     map: BiomeMap,
     site: number,
     city: TerrainCity,
-    detailed = true,
     centerOverride?: Vec2,
-): void {
+): StampPlacement | null {
     const cell = graph.cells[site];
-    if (!cell.bounded) return;
+    if (!cell.bounded) return null;
     const stamp = terrainStamp(map.biomeAt(site), terrainVariantOf(site), city);
     // Flat maps centre on the cell centroid; callers may pass an explicit point
     // when the art has to line up with a marker.
@@ -48,12 +51,31 @@ export function drawTerrainStampCell(
             offsets.push([dx, dy]);
         }
     }
-    if (offsets.length === 0) return;
+    if (offsets.length === 0) return null;
+    return { stamp, center, scale, offsets, width, height };
+}
+
+/**
+ * Paint the flat ground half of one Voronoi cell into the cached base map.
+ * Objects are a separate pass so they can stay upright as the camera tilts.
+ */
+export function drawTerrainGroundCell(
+    ctx: CanvasRenderingContext2D,
+    graph: VoronoiGraph,
+    map: BiomeMap,
+    site: number,
+    city: TerrainCity,
+    detailed = true,
+    centerOverride?: Vec2,
+): void {
+    const place = placementFor(graph, map, site, city, centerOverride);
+    if (!place) return;
+    const { stamp, center, scale, offsets, width, height } = place;
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.beginPath();
-    addWrappedPolygonPath(ctx, cell.polygon, width, height);
+    addWrappedPolygonPath(ctx, graph.cells[site].polygon, width, height);
     ctx.clip();
     ctx.globalAlpha = detailed ? 0.42 : 0.3;
     for (const [dx, dy] of offsets) {
@@ -66,8 +88,26 @@ export function drawTerrainStampCell(
         );
     }
     ctx.restore();
+}
 
-    if (!detailed) return;
+/**
+ * Paint the volumetric half of one cell over the base map. The stack is
+ * billboarded by `1 / tilt`, so its slices stay upright while the ground plane
+ * foreshortens — the same depth cue the army counters use.
+ */
+export function drawTerrainObjectsCell(
+    ctx: CanvasRenderingContext2D,
+    graph: VoronoiGraph,
+    map: BiomeMap,
+    site: number,
+    city: TerrainCity,
+    tilt = 1,
+    centerOverride?: Vec2,
+): void {
+    const place = placementFor(graph, map, site, city, centerOverride);
+    if (!place) return;
+    const { stamp, center, scale, offsets } = place;
+
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 0.68;
@@ -77,6 +117,7 @@ export function drawTerrainStampCell(
             center.x + dx,
             center.y + dy + (stamp.baseY - stamp.groundY) * scale,
         );
+        if (tilt < 1) ctx.scale(1, 1 / tilt);
         ctx.drawImage(
             stamp.objects,
             -stamp.groundX * scale,

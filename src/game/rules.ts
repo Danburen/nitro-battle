@@ -1,7 +1,9 @@
 import { isAtWar } from "./diplomacy.ts";
 import { applyModifiers } from "./modifiers/index.ts";
 import type { ModifierContext } from "./modifiers/index.ts";
+import { seaLaneBetween } from "./naval/index.ts";
 import { NEUTRAL } from "./types/world.ts";
+import type { StateBattle } from "./types/battle.ts";
 import type { Army } from "./types/organization.ts";
 import type { GameState } from "./types/state.ts";
 
@@ -51,14 +53,37 @@ export function statesAdjacent(state: GameState, a: number, b: number): boolean 
     return false;
 }
 
-/** Own states adjacent to a target state, used to draft attackers. */
-export function adjacentOwnStates(state: GameState, nationId: number, targetState: number): number[] {
+/** Own states that can send armies to a target, by land or across a sea lane. */
+export function reachableOwnStates(state: GameState, nationId: number, targetState: number): number[] {
     const result: number[] = [];
     for (const region of state.states) {
         if (region.id === targetState || stateOwner(state, region.id) !== nationId) continue;
-        if (statesAdjacent(state, region.id, targetState)) result.push(region.id);
+        if (statesReachable(state, region.id, targetState)) result.push(region.id);
     }
     return result;
+}
+
+/** Land border or a generated sea lane; both allow an assault and a transfer. */
+export function statesReachable(state: GameState, a: number, b: number): boolean {
+    return statesAdjacent(state, a, b) || seaLaneBetween(state, a, b) !== null;
+}
+
+/** True when the pair is connected specifically by a sea lane. */
+export function isSeaLane(state: GameState, from: number, to: number): boolean {
+    return seaLaneBetween(state, from, to) !== null;
+}
+
+/** A pure sea crossing: the states share no land border, so it is a landing. */
+export function isLandingRoute(state: GameState, from: number, to: number): boolean {
+    return !statesAdjacent(state, from, to) && isSeaLane(state, from, to);
+}
+
+/** A battle is a landing when at least one committed origin crossed water. */
+export function stateBattleIsLanding(
+    state: GameState,
+    battle: Pick<StateBattle, "stateId" | "originStates">,
+): boolean {
+    return battle.originStates.some((origin) => origin >= 0 && isLandingRoute(state, origin, battle.stateId));
 }
 
 export function nationArmyCount(state: GameState, nationId: number): number {

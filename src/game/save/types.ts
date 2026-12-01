@@ -28,12 +28,10 @@ export interface SerializedTerrain {
     passable: number[];
 }
 
-export type SerializedGameState = Omit<GameState, "graph" | "terrain" | "armies" | "supply"> & {
+export type SerializedGameState = Omit<GameState, "graph" | "terrain" | "armies"> & {
     graph: SerializedGraph;
     terrain: SerializedTerrain;
     armies: ReadonlyArray<readonly [number, Army]>;
-    /** Supply is derived from state and rebuilt lazily after load. */
-    supply: null;
 };
 
 export interface SaveMeta {

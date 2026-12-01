@@ -6,8 +6,8 @@ import { infrastructureLevel, occupationGrowth, provinceFundsIncome, provinceRes
 import { applyModifiers } from "../../game/modifiers/index.ts";
 import type { ModifierContext, ModifierTraces } from "../../game/modifiers/index.ts";
 import { armiesOfState } from "../../game/armies.ts";
-import { supplyLevel } from "../../game/supply.ts";
 import { canAttackState } from "../../game/stateBattle.ts";
+import { seaNetwork } from "../../game/naval/index.ts";
 import { regionTypeOf, terrainCityOf } from "../../game/regionType.ts";
 import type { RegionType } from "../../game/regionType.ts";
 import { entryCost, regimentHp } from "../../game/rules.ts";
@@ -46,11 +46,6 @@ function intelTexts() {
         weatherDeepSnow: ["weather.deepSnow"],
         weatherLightSnow: ["weather.lightSnow"],
         weatherNone: ["weather.none"],
-        supplyAbundant: ["supply.abundant"],
-        supplyLimited: ["supply.limited"],
-        supplyScarce: ["supply.scarce"],
-        supplyLevelTitle: ["supply.levelTitle"],
-        supplyTip: ["supply.tip"],
         deployment: ["deployment"],
         war: ["war"],
         peace: ["peace"],
@@ -69,6 +64,8 @@ function intelTexts() {
         stateHeading: ["state.heading"],
         fieldStateCenter: ["field.stateCenter"],
         fieldControl: ["field.control"],
+        fieldSeaLanes: ["state.seaLanes"],
+        island: ["state.island"],
         stateGoConstruction: ["state.goConstruction"],
         stateGoAssign: ["state.goAssign"],
         stateGoBattle: ["state.goBattle"],
@@ -85,7 +82,6 @@ function intelTexts() {
             t("panels.intel.deployCompact", { regiments, hp, org }),
         tagTerrain: (value: string) => t("panels.intel.tag.terrain", { value }),
         tagIncome: (value: string) => t("panels.intel.tag.income", { value }),
-        supplyValue: (percent: number, level: string) => t("panels.intel.supply.value", { percent, level }),
         modifiersTitle: (name: string) => t("panels.intel.modifiers.title", { name }),
         modifiersDeposits: (params: {
             raw: number; rawOutput: string; food: number; foodOutput: string;
@@ -99,6 +95,7 @@ function intelTexts() {
         stateMultiplier: (effects: string) => t("panels.intel.state.multiplier", { effects }),
         stateControlValue: (value: string) => t("panels.intel.state.controlValue", { value }),
         stateModifiers: (lines: string) => t("panels.intel.state.modifiers", { lines }),
+        seaLaneCount: (count: number) => t("panels.intel.state.seaLaneCount", { count }),
         factoryCounts: (prod: number, idle: number) => t("panels.intel.state.factoryCounts", { prod, idle }),
     };
 }
@@ -151,16 +148,15 @@ function modifiersHtml(state: GameState, province: Province, text: IntelTexts): 
         yield: resourceYieldMultiplier(output.infrastructure).toFixed(2),
         occupation: output.occupation.toFixed(2),
     });
-    // The same registered traces that drive construction, movement and supply
-    // rules also produce the hover lines, so display and calculation cannot drift.
+    // The same registered traces that drive construction and movement rules also
+    // produce the hover lines, so display and calculation cannot drift.
     const ctx: ModifierContext = { state, nationId: province.owner, provinceSite: province.site };
     const traces: ModifierTraces = {
         factoryOutput: applyModifiers("factoryOutput", 1, ctx),
         constructionSpeed: applyModifiers("constructionSpeed", 1, ctx),
         movementCost: applyModifiers("movementCost", 1, ctx),
-        supply: applyModifiers("supply", 0, ctx),
     };
-    const effects = traceLines(traces, "factoryOutput", "constructionSpeed", "movementCost", "supply");
+    const effects = traceLines(traces, "factoryOutput", "constructionSpeed", "movementCost");
     const body = text.modifiersBody({
         level: infrastructure, max: INFRASTRUCTURE_MAX,
         effects, applicability, deposits,
@@ -204,9 +200,8 @@ function stateSectionHtml(state: GameState, province: Province, text: IntelTexts
         factoryOutput: applyModifiers("factoryOutput", 1, stateCtx),
         constructionSpeed: applyModifiers("constructionSpeed", 1, stateCtx),
         resourceYield: applyModifiers("resourceYield", 1, stateCtx),
-        supply: applyModifiers("supply", 0, stateCtx),
     };
-    const stateEffects = traceLines(stateTraces, "factoryOutput", "constructionSpeed", "resourceYield", "supply");
+    const stateEffects = traceLines(stateTraces, "factoryOutput", "constructionSpeed", "resourceYield");
     const buildings = STATE_BUILDING_KINDS.map((kind) => {
         const { built, pending, limit } = stateBuildingCapacity(state, region, kind);
         const detail = kind === "infrastructure" ? text.stateModifiers(stateEffects) : "";
@@ -215,6 +210,12 @@ function stateSectionHtml(state: GameState, province: Province, text: IntelTexts
     const badge = center.owner > 0 ? trustedParts({ badge: tendencyBadge(state.nations[center.owner], state) }) : null;
     const tendencyRow = badge
         ? html`<div class="kv-row"><dt>${text.fieldTendency}</dt><dd>${badge.badge}</dd></div>`
+        : "";
+    const sea = seaNetwork(state);
+    const lanes = sea.lanes[region.id] ?? [];
+    const island = sea.landComponent[region.id] !== sea.mainland;
+    const seaRow = island || lanes.length > 0
+        ? html`<div class="kv-row"><dt>${text.fieldSeaLanes}</dt><dd>${island ? `${text.island} · ` : ""}${text.seaLaneCount(lanes.length)}</dd></div>`
         : "";
     const factoryRow = html`<div class="kv-row"><dt>${"[[factory]]"}</dt><dd>${text.factoryCounts(region.prodFactories, region.factories - region.prodFactories)}</dd></div>`;
     const battle = state.battles.find((entry) => entry.stateId === region.id);
@@ -228,12 +229,13 @@ function stateSectionHtml(state: GameState, province: Province, text: IntelTexts
         attack,
         center.owner === 0 || province.owner === 0 ? html`<button class="btn btn-sm" data-action="open-construction">${text.stateGoConstruction}</button>` : "",
     ].join("");
-    const parts = trustedParts({ tendencyRow, buildings, factoryRow, buttons });
+    const parts = trustedParts({ tendencyRow, seaRow, buildings, factoryRow, buttons });
     return html`<div class="state-section">
         <div class="deploy-head"><span class="intel-state-heading"><span>${text.stateHeading}</span><span>${region.name}</span></span></div>
         <dl class="kv">
             <div class="kv-row"><dt>${text.fieldStateCenter}</dt><dd>${center.name}，${ownerName(state, center.owner)}</dd></div>
             <div class="kv-row"><dt>${text.fieldControl}</dt><dd>${text.stateControlValue(`${controlled}/${capacity}`)}</dd></div>
+            ${parts.seaRow}
             ${parts.tendencyRow}
             ${parts.factoryRow}
         </dl>
@@ -283,9 +285,6 @@ export function intelView(ctx: IntelViewContext): PanelView {
     const regionType = regionTypeOf(province);
     const kindLabel = regionType ? regionLabel(text, regionType) : text.areaProvince;
     const snowText = snow === 2 ? text.weatherDeepSnow : snow === 1 ? text.weatherLightSnow : text.weatherNone;
-    const supply = supplyLevel(state, site);
-    const supplyText = supply >= 0.8 ? text.supplyAbundant : supply >= 0.5 ? text.supplyLimited : text.supplyScarce;
-    const supplyClass = supply >= 0.8 ? "good" : supply >= 0.5 ? "mid" : "bad";
     const isCore = province.owner !== NEUTRAL && province.coreNation === province.owner;
     const occGrowth = occupationGrowth(state, province, province.owner);
     const ownerPill = html`<span class="owner-pill" style="--pc:${ownerColor(state, province.owner)}">${ownerName(state, province.owner)}</span>`;
@@ -307,7 +306,6 @@ export function intelView(ctx: IntelViewContext): PanelView {
     const stateSection = stateSectionHtml(state, province, text);
     const parts = trustedParts({
         terrain: terrainViewHtml(province, biome, text),
-        supplyTip: tooltipAttrs(text.supplyLevelTitle, text.supplyTip),
         warTag,
         modifiers,
         tendencyRow,
@@ -322,7 +320,6 @@ export function intelView(ctx: IntelViewContext): PanelView {
             <div class="tag-row">
                 ${parts.terrain}
                 <span class="tag">${BIOME_ZH[biome] ?? profile.name}</span>
-                <span class="tag supply-${supplyClass}" ${parts.supplyTip}>${text.supplyValue(Math.round(supply * 100), supplyText)}</span>
                 ${parts.warTag}
                 ${parts.modifiers}
             </div>

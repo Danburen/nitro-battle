@@ -122,7 +122,6 @@ export function processConstruction(core: GameCore): void {
                 break;
             case "infrastructure":
                 region.infrastructure++;
-                state.supplyDirty = true;
                 break;
             case "admin": case "fort":
                 region.buildings.push(order.kind);

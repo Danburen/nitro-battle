@@ -135,7 +135,6 @@ function finishTreaty(core: GameCore, originalOwners: number[], originalCapitals
             core.emit({ type: "capture", province: province.site, nationId: province.owner, eliminated: null });
         }
     }
-    state.supplyDirty = true;
     advanceDiplomacy(core);
     core.emit({ type: "peace", a, b });
     checkVictory(core);

@@ -15,7 +15,6 @@ import { clampResources, occupationGrowth, resourceChain } from "./economy.ts";
 import type { ResourceChain } from "./economy.ts";
 import { advancePolicySwitches, tickPolicyUpkeep } from "./policy.ts";
 import { enqueueBuild, enqueueProvinceBuild, processConstruction, reinforceArmy, setFactoryProduction } from "./production.ts";
-import { computeSupply } from "./supply.ts";
 import { DAYS_PER_SEASON, NEUTRAL, SEASONS } from "./types/world.ts";
 import { ORG_MAX, ORG_REGEN, UNPAID_UPKEEP_ORG_PENALTY } from "./types/organization.ts";
 import { POPULATION_MAX, POPULATION_MIN, STABILITY_DRIFT } from "./types/economy.ts";
@@ -80,7 +79,6 @@ function advanceDay(core: GameCore): void {
     const seasonChanged = seasonIndex !== state.seasonIndex;
     state.seasonIndex = seasonIndex;
     state.terrain.updateWeather(SEASONS[seasonIndex].value);
-    state.supplyDirty = true;
     if (seasonChanged) {
         core.log(t("game.turn.seasonChange", { season: SEASONS[seasonIndex].name }), "system", NEUTRAL, false, {
             kind: "season",
@@ -153,8 +151,6 @@ function advanceDay(core: GameCore): void {
     processConstruction(core);
     // Queued training, assignment and relocation land only on the following day.
     resolveUnitOrders(core);
-    state.supply = computeSupply(state);
-    state.supplyDirty = false;
 
     // State garrison units recover once per day; only forts change the rate.
     // A besieged state is owned by its battle, so daily recovery skips it.

@@ -53,8 +53,6 @@ export function deserializeGame(file: SaveFileV1): { state: GameState; rng: Runt
         battles: data.battles,
         construction: data.construction,
         unitOrders: data.unitOrders,
-        supply: null,
-        supplyDirty: true,
         day: data.day,
         seasonIndex: data.seasonIndex,
         selected: data.selected,

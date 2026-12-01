@@ -113,7 +113,7 @@ export function lineState(options: FixtureOptions = {}): GameState {
         settings: { seed: options.seed ?? 42, mapSize: "small", nationCount: nations.length },
         graph, terrain, provinces, states, nations,
         armies: new Map(), battles: [], construction: [], unitOrders: [],
-        supply: null, supplyDirty: true, day: 1, seasonIndex: 0, selected: null,
+        day: 1, seasonIndex: 0, selected: null,
         war: nationIds.map(() => nationIds.map(() => false)),
         warSince: nationIds.map(() => nationIds.map(() => -1)),
         peaceOffers: [],

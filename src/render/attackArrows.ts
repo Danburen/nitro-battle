@@ -3,7 +3,7 @@
 import { periodicDelta } from "../game/terrain/voronoi/index.ts";
 import type { Domain, Vec2 } from "../game/terrain/voronoi/index.ts";
 import { nationDisplayColor } from "../game/access.ts";
-import { stateOwner } from "../game/rules.ts";
+import { isLandingRoute, stateOwner } from "../game/rules.ts";
 import { RESERVE_STATE } from "../game/types/organization.ts";
 import type { GameState } from "../game/types/state.ts";
 
@@ -17,6 +17,8 @@ export interface AttackArrow {
     /** Queued friendly move: dashed arrow plus a turn counter at its midpoint. */
     pending?: boolean;
     turns?: number;
+    /** Crossing open water; drawn with a blue dashed wake. */
+    sea?: boolean;
 }
 
 /** Drag gesture inputs supplied by the renderer; no DOM or input coupling here. */
@@ -31,6 +33,8 @@ export interface ArrowDrag {
 /** Camera, viewport and world inputs needed to project arrows into screen space. */
 export interface ArrowView {
     camera: { x: number; y: number; zoom: number };
+    /** Vertical foreshortening applied to the map plane. */
+    tilt: number;
     viewW: number;
     viewH: number;
     domain: Domain;
@@ -115,6 +119,7 @@ export function collectAttackArrows(state: GameState, drag: ArrowDrag | null): A
                 color: nationDisplayColor(state, stateOwner(state, origin)),
                 valid: true,
                 preview: false,
+                sea: isLandingRoute(state, origin, battle.stateId),
             });
         }
     }
@@ -139,6 +144,7 @@ export function collectAttackArrows(state: GameState, drag: ArrowDrag | null): A
             preview: false,
             pending: true,
             turns: Math.max(1, order.readyDay - state.day),
+            sea: isLandingRoute(state, order.fromState, order.toState),
         });
     }
     if (drag?.moved) {
@@ -155,6 +161,7 @@ export function collectAttackArrows(state: GameState, drag: ArrowDrag | null): A
                     : nationDisplayColor(state, 0),
                 valid: drag.valid,
                 preview: true,
+                sea: drag.valid && drag.targetState !== null && isLandingRoute(state, drag.fromState, drag.targetState),
             });
         }
     }
@@ -167,7 +174,7 @@ function screenPoint(point: Vec2, view: ArrowView): { x: number; y: number } {
     const delta = periodicDelta({ x: camera.x, y: camera.y }, point, domain);
     return {
         x: viewW / 2 + delta.x * camera.zoom,
-        y: viewH / 2 + delta.y * camera.zoom,
+        y: viewH / 2 + delta.y * camera.zoom * view.tilt,
     };
 }
 
@@ -178,7 +185,7 @@ function drawArrow(ctx: CanvasRenderingContext2D, arrow: AttackArrow, view: Arro
     const start = screenPoint(arrow.from, view);
     const end = {
         x: start.x + delta.x * camera.zoom,
-        y: start.y + delta.y * camera.zoom,
+        y: start.y + delta.y * camera.zoom * view.tilt,
     };
     const dx = end.x - start.x;
     const dy = end.y - start.y;
@@ -200,6 +207,17 @@ function drawArrow(ctx: CanvasRenderingContext2D, arrow: AttackArrow, view: Arro
     const pulse = arrow.preview || arrow.pending || view.reduceMotion
         ? 1
         : 0.78 + 0.12 * Math.sin(now / 620);
+    if (arrow.sea) {
+        ctx.save();
+        ctx.setLineDash([8, 5]);
+        ctx.strokeStyle = "rgba(88, 166, 255, 0.9)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+        ctx.restore();
+    }
     ctx.save();
     ctx.globalAlpha = arrow.valid ? pulse : pulse * 0.9;
     ctx.translate((sx + ex) / 2, (sy + ey) / 2 - 2);

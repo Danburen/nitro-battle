@@ -7,7 +7,7 @@ import type { StateRegion } from "../../game/types/entities.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import { armiesOfState, reserveArmies } from "../../game/armies.ts";
 import { battleWidth, garrisonArmiesOf } from "../../game/battle.ts";
-import { stateOwner, statesAdjacent } from "../../game/rules.ts";
+import { stateOwner, statesAdjacent, statesReachable } from "../../game/rules.ts";
 import { armyComposition } from "../../game/stateArmies.ts";
 import { RESERVE_STATE } from "../../game/types/organization.ts";
 import { pendingOrderOfArmy } from "../../game/types/unitOrders.ts";
@@ -26,6 +26,7 @@ interface AssignmentTexts {
     readonly leftHint: string;
     readonly sourceReserve: string;
     readonly sourceState: (name: string, garrison: number) => string;
+    readonly seaSource: string;
     readonly targetCapacity: (used: number, limit: number) => string;
     readonly emptySlot: string;
     readonly hint: string;
@@ -56,6 +57,7 @@ function assignmentTexts(state: GameState, targetId: number): AssignmentTexts {
         leftHint: t("panels.assign.leftHint"),
         sourceReserve: t("panels.assign.sourceReserve"),
         sourceState: (name, garrison) => t("panels.assign.sourceState", { name, garrison }),
+        seaSource: t("panels.assign.seaSource"),
         targetCapacity: (used, limit) => t("panels.assign.targetCapacity", { used, limit }),
         emptySlot: t("panels.assign.emptySlot"),
         hint: t("panels.assign.hint"),
@@ -190,10 +192,11 @@ export function assignmentHtml(state: GameState, targetId: number, collapsed: Re
             if (source.id === targetId || stateOwner(state, source.id) !== 0) continue;
             const available = armiesOfState(state, source.id).filter((army) => army.nation === 0);
             if (available.length === 0) continue;
-            const adjacent = statesAdjacent(state, source.id, targetId);
+            const adjacent = statesReachable(state, source.id, targetId);
+            const sea = adjacent && !statesAdjacent(state, source.id, targetId);
             sources.push(sourceGroup(
                 `state:${source.id}`,
-                texts.sourceState(source.name, Math.round(source.garrison)),
+                texts.sourceState(source.name, Math.round(source.garrison)) + (sea ? texts.seaSource : ""),
                 available.map((army) => unitCard(state, army, color, texts, targetId, !adjacent)).join(""),
                 collapsed, texts,
             ));

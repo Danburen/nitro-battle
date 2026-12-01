@@ -1,4 +1,4 @@
-/** Resource caps, production, occupation and supply constants/data. */
+/** Resource caps, production and occupation constants/data. */
 import { Biome } from "../terrain/biome.ts";
 
 export const START_FUNDS = 300;
@@ -155,15 +155,3 @@ export const FACTORY_PROD_INDUSTRY = 2;
 export const OCCUPATION_BASE_GROWTH = 4;
 export const OCCUPATION_FACTOR_MIN = 0.25;
 
-export const SUPPLY_RANGE_CAPITAL = 14;
-export const SUPPLY_RANGE_CITY = 10;
-/** Additive percentage points per infrastructure level; capped with the rest of supply. */
-export const SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL = 0.025;
-
-export interface SupplyMap {
-    /** Effective supply per province, always 0..1 (0%..100%). */
-    level: Float32Array;
-    /** 0 at a source, 1 at range edge, 2 when unreachable. */
-    distance: Float32Array;
-    sources: number[];
-}

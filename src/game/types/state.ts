@@ -6,7 +6,6 @@ import type { ConstructionOrder } from "./building.ts";
 import type {
     DefensePact, DiplomaticAction, DiplomaticRequest, DiplomaticRequestKind, StateClaim, War,
 } from "./diplomacy.ts";
-import type { SupplyMap } from "./economy.ts";
 import type { Nation, Province, StateRegion } from "./entities.ts";
 import type { GameStats, LogEntry } from "./log.ts";
 import type { Army } from "./organization.ts";
@@ -27,8 +26,6 @@ export interface GameState {
     readonly construction: ConstructionOrder[];
     /** Queued deploy / assign / transfer orders, resolved at the next day break. */
     readonly unitOrders: UnitOrder[];
-    supply: SupplyMap | null;
-    supplyDirty: boolean;
     day: number;
     seasonIndex: number;
     selected: number | null;

@@ -28,7 +28,6 @@ export type ModifierTarget =
     | "stabilityTarget"
     | "movementCost"
     | "constructionSpeed"
-    | "supply"
     | "combatAttack"
     | "combatDefense";
 
@@ -44,7 +43,6 @@ export type ModifierSource =
     | "surplus"
     | "weather"
     | "terrain"
-    | "supply"
     | "organization"
     | "fort"
     | "building";

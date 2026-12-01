@@ -38,6 +38,7 @@ import {
     drawWarStripes,
 } from "./overlays.ts";
 import {
+    drawCityMarkers,
     drawProvinceCapacityMarkers,
     drawProvinceMarkers,
     drawRegionMarkers,
@@ -50,7 +51,7 @@ import type { ArrowView } from "./attackArrows.ts";
 import { drawIcon, iconVersion } from "./icons.ts";
 import type { ColorMode, MapMode, NationHighlight } from "./types.ts";
 export type { MapMode } from "./types.ts";
-import { drawTerrainStampCell } from "./terrainDecor.ts";
+import { drawTerrainGroundCell, drawTerrainObjectsCell } from "./terrainDecor.ts";
 import { ownerName, BIOME_ZH } from "../ui/common.ts";
 import { chipToken, escapeGameText } from "../common/text/text.ts";
 import { t } from "../i18n/index.ts";
@@ -110,6 +111,10 @@ const ATLAS_W = 172;
 const MAP_HOVER_DELAY = 800;
 const MAP_HOVER_SLOP = 6;
 const FPS_STORAGE_KEY = "nitro-show-fps";
+// Deep zoom tips the plane from straight overhead toward an angled bird's-eye view.
+const TILT_START_ZOOM = 2.2;
+const TILT_END_ZOOM = 3.5;
+const MIN_TILT = 0.72;
 
 export class MapRenderer {
     readonly camera: Camera;
@@ -139,6 +144,7 @@ export class MapRenderer {
     private claimCoreCache: number[] = [];
     private colorMode: ColorMode = "gradient";
     private deepZoom = 0.8;
+    private tilt = 1;
     private showFps = false;
     private fps = 0;
     private fpsFrames = 0;
@@ -313,6 +319,21 @@ export class MapRenderer {
             && BUILDING_PROFILES[this.currentConstructionKind].scope === this.currentMapMode;
     }
 
+    /** How far the current zoom has moved toward the angled view, 0..1. */
+    private get tiltDepth(): number {
+        return this.tilt >= 1 ? 0 : Math.min(1, (1 - this.tilt) / (1 - MIN_TILT));
+    }
+
+    private updateTilt(): void {
+        const t = Math.min(1, Math.max(0,
+            (this.camera.zoom - TILT_START_ZOOM) / (TILT_END_ZOOM - TILT_START_ZOOM)));
+        // Quantise so wheel ticks do not repaint every frame at a new angle.
+        const next = Math.round((1 - (1 - MIN_TILT) * t) * 50) / 50;
+        if (next === this.tilt) return;
+        this.tilt = next;
+        this.camera.tilt = next;
+    }
+
     /** Read-only inputs handed to the marker helpers in markers.ts. */
     private get markerOptions(): MarkerOptions {
         return {
@@ -321,6 +342,7 @@ export class MapRenderer {
             constructionKind: this.currentConstructionKind,
             constructionOverlay: this.constructionOverlay,
             zoom: this.camera.zoom,
+            tilt: this.tilt,
             showEmptyHints: this.assignmentHints || this.armyDrag?.moved === true,
         };
     }
@@ -518,7 +540,7 @@ export class MapRenderer {
             this.engine.state.graph.domain,
         );
         return Math.abs(delta.x) <= this.viewW / (2 * this.camera.zoom) &&
-            Math.abs(delta.y) <= this.viewH / (2 * this.camera.zoom);
+            Math.abs(delta.y) <= this.viewH / (2 * this.camera.zoom * this.tilt);
     }
 
     zoomBy(factor: number): void {
@@ -1077,7 +1099,7 @@ export class MapRenderer {
                 for (let i = from; i < to; i++) {
                     const site = graph.cells[i].site;
                     const province = provinces[site];
-                    drawTerrainStampCell(
+                    drawTerrainGroundCell(
                         ctx, graph, terrain, site,
                         province ? terrainCityOf(province) : "none",
                         this.camera.zoom > this.deepZoom,
@@ -1214,7 +1236,7 @@ export class MapRenderer {
         ctx.imageSmoothingEnabled = false;
         for (const site of sites) {
             const province = provinces[site];
-            drawTerrainStampCell(
+            drawTerrainGroundCell(
                 ctx, graph, terrain, site,
                 province ? terrainCityOf(province) : "none",
                 this.camera.zoom > this.deepZoom,
@@ -1239,6 +1261,7 @@ export class MapRenderer {
         this.raf = requestAnimationFrame(this.frame);
         this.updateMapTooltip(now);
         if (this.viewW === 0) return;
+        this.updateTilt();
         // Coalesce partial-day events so cached fills and labels share the latest capacity.
         this.refreshConstructionOverlay();
         const detail = this.camera.zoom > this.deepZoom;
@@ -1293,8 +1316,8 @@ export class MapRenderer {
 
         const minX = cam.x - this.viewW / (2 * cam.zoom);
         const maxX = cam.x + this.viewW / (2 * cam.zoom);
-        const minY = cam.y - this.viewH / (2 * cam.zoom);
-        const maxY = cam.y + this.viewH / (2 * cam.zoom);
+        const minY = cam.y - this.viewH / (2 * cam.zoom * this.tilt);
+        const maxY = cam.y + this.viewH / (2 * cam.zoom * this.tilt);
         const offsets: [number, number][] = [];
         for (let ox = Math.floor(minX / width); ox <= Math.floor(maxX / width); ox++) {
             for (let oy = Math.floor(minY / height); oy <= Math.floor(maxY / height); oy++) {
@@ -1303,9 +1326,9 @@ export class MapRenderer {
         }
 
         ctx.setTransform(
-            this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom,
+            this.dpr * cam.zoom, 0, 0, this.dpr * cam.zoom * this.tilt,
             this.dpr * (this.viewW / 2 - cam.x * cam.zoom),
-            this.dpr * (this.viewH / 2 - cam.y * cam.zoom),
+            this.dpr * (this.viewH / 2 - cam.y * cam.zoom * this.tilt),
         );
 
         // Deep zoom scales the cached bitmap up; keep its pixel sprites crisp
@@ -1313,9 +1336,12 @@ export class MapRenderer {
         ctx.imageSmoothingEnabled = cam.zoom <= 1.5;
         for (const [ox, oy] of offsets) ctx.drawImage(this.base, ox, oy);
         ctx.imageSmoothingEnabled = true;
+        const visibleSites = this.currentMapMode === "state" ? [] : this.visibleSites();
         for (const [ox, oy] of offsets) {
             ctx.save();
             ctx.translate(ox, oy);
+            this.drawTerrainObjects(ctx, visibleSites);
+            this.drawCityLayer(ctx, visibleSites);
             if (this.nationHighlight) {
                 drawNationHighlight(ctx, this.engine.state, now, this.nationHighlight, this.reduceMotion);
             }
@@ -1412,6 +1438,15 @@ export class MapRenderer {
         }
 
         ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        if (this.tilt < 1) {
+            // Faint distance haze sells the angled overhead view.
+            const haze = ctx.createLinearGradient(0, 0, 0, this.viewH * 0.4);
+            const alpha = 0.28 * this.tiltDepth;
+            haze.addColorStop(0, `rgba(13, 17, 23, ${alpha})`);
+            haze.addColorStop(1, "rgba(13, 17, 23, 0)");
+            ctx.fillStyle = haze;
+            ctx.fillRect(0, 0, this.viewW, this.viewH * 0.4);
+        }
         this.drawSnow(ctx, now, dt);
         drawAttackArrows(ctx, collectAttackArrows(state, this.armyDrag), this.arrowView, now);
         this.drawWorldAtlas(ctx, minX, maxX, minY, maxY);
@@ -1421,6 +1456,7 @@ export class MapRenderer {
     private get arrowView(): ArrowView {
         return {
             camera: this.camera,
+            tilt: this.tilt,
             viewW: this.viewW,
             viewH: this.viewH,
             domain: this.engine.state.graph.domain,
@@ -1493,6 +1529,45 @@ export class MapRenderer {
         }
     }
 
+    /** Visible cells, nearest-copy unwrapped and sorted back-to-front. */
+    private visibleSites(): number[] {
+        const { graph } = this.engine.state;
+        const cam = this.camera;
+        const halfW = this.viewW / (2 * cam.zoom);
+        const halfH = this.viewH / (2 * cam.zoom * this.tilt);
+        const margin = 96;
+        const sites: { site: number; y: number }[] = [];
+        for (const cell of graph.cells) {
+            if (!cell.bounded) continue;
+            const delta = periodicDelta({ x: cam.x, y: cam.y }, cell.centroid, graph.domain);
+            if (Math.abs(delta.x) > halfW + margin || Math.abs(delta.y) > halfH + margin) continue;
+            sites.push({ site: cell.site, y: cell.centroid.y });
+        }
+        sites.sort((a, b) => a.y - b.y || a.site - b.site);
+        return sites.map((entry) => entry.site);
+    }
+
+    /**
+     * Volumetric terrain is drawn outside the cached base so its stack can
+     * stay upright while the ground plane tilts.
+     */
+    private drawTerrainObjects(ctx: CanvasRenderingContext2D, sites: readonly number[]): void {
+        if (this.camera.zoom <= this.deepZoom || this.currentMapMode === "state") return;
+        const { graph, terrain, provinces } = this.engine.state;
+        for (const site of sites) {
+            if (!terrain.passable[site]) continue;
+            const province = provinces[site];
+            if (!province) continue;
+            drawTerrainObjectsCell(ctx, graph, terrain, site, terrainCityOf(province), this.tilt);
+        }
+    }
+
+    /** City blocks are billboards too; they hover over the tilted ground plane. */
+    private drawCityLayer(ctx: CanvasRenderingContext2D, sites: readonly number[]): void {
+        if (this.currentMapMode !== "province") return;
+        const options = this.markerOptions;
+        for (const site of sites) drawCityMarkers(ctx, this.engine.state, site, options);
+    }
 
     /** War badge over each battled state; the red hatch marks the contested land. */
     private drawBattleCues(ctx: CanvasRenderingContext2D, ox: number, oy: number): void {
@@ -1507,6 +1582,11 @@ export class MapRenderer {
             const bx = point.x;
             const by = point.y - 17;
             ctx.save();
+            if (this.tilt < 1) {
+                ctx.translate(bx, by);
+                ctx.scale(1, 1 / this.tilt);
+                ctx.translate(-bx, -by);
+            }
             ctx.beginPath();
             ctx.arc(bx, by, 9, 0, Math.PI * 2);
             ctx.fillStyle = "rgba(139, 20, 24, 0.95)";
@@ -1526,7 +1606,7 @@ export class MapRenderer {
             }
             ctx.restore();
             const screenX = this.viewW / 2 + (bx + ox - this.camera.x) * this.camera.zoom;
-            const screenY = this.viewH / 2 + (by + oy - this.camera.y) * this.camera.zoom;
+            const screenY = this.viewH / 2 + (by + oy - this.camera.y) * this.camera.zoom * this.tilt;
             const radius = 10 * this.camera.zoom;
             this.battleHits.push({
                 x: screenX - radius,
@@ -1572,6 +1652,12 @@ export class MapRenderer {
         const selected = state.selected === site;
 
         ctx.save();
+        if (this.tilt < 1) {
+            // Counters are billboards: cancel the ground plane's foreshortening.
+            ctx.translate(x, y);
+            ctx.scale(1, 1 / this.tilt);
+            ctx.translate(-x, -y);
+        }
 
         if (selected) {
             ctx.strokeStyle = "#e6edf3";
@@ -1680,7 +1766,7 @@ export class MapRenderer {
         ctx.fillRect(barX, y + h / 2 - 6.5, barW * hpRatio, 3.5);
 
         const screenX = this.viewW / 2 + (x + ox - this.camera.x) * this.camera.zoom;
-        const screenY = this.viewH / 2 + (y + oy - this.camera.y) * this.camera.zoom;
+        const screenY = this.viewH / 2 + (y + oy - this.camera.y) * this.camera.zoom * this.tilt;
         this.counterHits.push({
             x: screenX - (w * this.camera.zoom) / 2,
             y: screenY - (h * this.camera.zoom) / 2,
@@ -1751,6 +1837,11 @@ export class MapRenderer {
             const topY = y - h / 2;
             const color = nationDisplayColor(state, order.nation);
             ctx.save();
+            if (this.tilt < 1) {
+                ctx.translate(x, y);
+                ctx.scale(1, 1 / this.tilt);
+                ctx.translate(-x, -y);
+            }
             ctx.globalAlpha = 0.55;
             ctx.fillStyle = color;
             ctx.beginPath();

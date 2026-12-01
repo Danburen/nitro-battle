@@ -52,8 +52,8 @@ test("resource amounts have suffix icons and accessible names without duplicate 
 });
 
 test("signed fractions, percentages, zero and adjacent tokens retain their semantics", () => {
-    assert.equal(renderGameText("[[funds:+1234.5]][[manpower:-0.5]][[industry:0]][[supply:120%]]", "plain"),
-        "+1,234.5 财政-0.5 人力0 工业120% 补给");
+    assert.equal(renderGameText("[[funds:+1234.5]][[manpower:-0.5]][[industry:0]][[fort:120%]]", "plain"),
+        "+1,234.5 财政-0.5 人力0 工业120% 要塞");
     assert.equal(renderGameText("[[construction:.5]]", "plain"), "0.5 建造点");
     assert.equal(renderGameText("[[politics:+10%]]", "plain"), "+10% 政治点");
 });

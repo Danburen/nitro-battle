@@ -5,7 +5,7 @@ import { conscriptionProfile } from "./policy.ts";
 import { populationIdentity } from "./stability.ts";
 import { assignArmy, armiesOfState, nextArmyName, spawnArmy } from "./armies.ts";
 import { battleWidth } from "./battle.ts";
-import { stateOwner, statesAdjacent } from "./rules.ts";
+import { stateOwner, statesReachable } from "./rules.ts";
 import { isArmyCommitted, registerBattleReinforcement, registerTransferReinforcements } from "./stateBattle.ts";
 import { DEPLOY_ORG, RESERVE_STATE, TRANSFER_ORG_PENALTY } from "./types/organization.ts";
 import { ARMY_UNITS_PER_POP } from "./types/economy.ts";
@@ -125,7 +125,7 @@ export function canReinforceLegion(state: GameState, armyId: number, targetState
     if (army.stateId === RESERVE_STATE || army.stateId === targetStateId) return false;
     if (stateOwner(state, army.stateId) !== 0) return false;
     if (!state.states[targetStateId] || stateOwner(state, targetStateId) !== 0) return false;
-    if (!statesAdjacent(state, army.stateId, targetStateId)) return false;
+    if (!statesReachable(state, army.stateId, targetStateId)) return false;
     return state.battles.some((battle) => battle.stateId === targetStateId && battle.result === "ongoing");
 }
 
@@ -138,7 +138,7 @@ export function canAssignLegion(state: GameState, armyId: number, targetStateId:
     if (army.stateId === targetStateId) return false;
     if (targetStateId === RESERVE_STATE) return true;
     if (!state.states[targetStateId] || stateOwner(state, targetStateId) !== 0) return false;
-    if (army.stateId !== RESERVE_STATE && !statesAdjacent(state, army.stateId, targetStateId)) return false;
+    if (army.stateId !== RESERVE_STATE && !statesReachable(state, army.stateId, targetStateId)) return false;
     if (canReinforceLegion(state, armyId, targetStateId)) return true;
     return projectedFreeSlots(state, targetStateId) > 0;
 }
@@ -256,7 +256,7 @@ export function resolveUnitOrders(core: GameCore): void {
         // Ordered reinforcements stay at home and join the battle only when a field slot opens.
         if (order.kind === "reinforce") {
             if (!state.states[target] || stateOwner(state, target) !== 0) continue;
-            if (from === RESERVE_STATE || from === target || !statesAdjacent(state, from, target)) continue;
+            if (from === RESERVE_STATE || from === target || !statesReachable(state, from, target)) continue;
             const battle = state.battles.find((entry) => entry.stateId === target && entry.result === "ongoing");
             if (battle) {
                 let side: "attacker" | "defender" | null = null;
@@ -295,7 +295,7 @@ export function resolveUnitOrders(core: GameCore): void {
 
         // Transfer lands only in an adjacent own state; extras stay at home.
         if (!state.states[target] || stateOwner(state, target) !== 0) continue;
-        if (from !== RESERVE_STATE && !statesAdjacent(state, from, target)) continue;
+        if (from !== RESERVE_STATE && !statesReachable(state, from, target)) continue;
         const free = battleWidth(state, state.states[target]) - armiesOfState(state, target).length;
         const moved = army.regiments.slice(0, Math.max(0, free));
         if (moved.length === 0) continue;

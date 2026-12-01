@@ -21,6 +21,8 @@ export class Camera {
     readonly worldH: number;
     private viewW = 0;
     private viewH = 0;
+    /** Vertical foreshortening of the map plane; 1 is straight top-down. */
+    tilt = 1;
 
     constructor(worldW: number, worldH: number) {
         this.worldW = worldW;
@@ -80,7 +82,7 @@ export class Camera {
 
     pan(dxScreen: number, dyScreen: number): void {
         this.x = pMod(this.x - dxScreen / this.zoom, this.worldW);
-        this.y = pMod(this.y - dyScreen / this.zoom, this.worldH);
+        this.y = pMod(this.y - dyScreen / (this.zoom * this.tilt), this.worldH);
     }
 
     zoomAt(sx: number, sy: number, factor: number, viewW: number, viewH: number): void {
@@ -95,7 +97,7 @@ export class Camera {
     screenToWorld(sx: number, sy: number, viewW: number, viewH: number): { x: number; y: number } {
         return {
             x: this.x + (sx - viewW / 2) / this.zoom,
-            y: this.y + (sy - viewH / 2) / this.zoom,
+            y: this.y + (sy - viewH / 2) / (this.zoom * this.tilt),
         };
     }
 

@@ -5,7 +5,7 @@ import { BUILD_REFUND } from "./types/unit.ts";
 import { RESERVE_STATE } from "./types/organization.ts";
 import type { BattleReport } from "./types/log.ts";
 import type { GameState } from "./types/state.ts";
-import { adjacentOwnStates } from "./rules.ts";
+import { reachableOwnStates } from "./rules.ts";
 import { resolveScoreVictory, VICTORY_DAY_LIMIT } from "./victory.ts";
 
 /** Transfer one province; kept as the low-level primitive for treaty restoration. */
@@ -25,7 +25,6 @@ export function transferControl(core: GameCore, site: number, nation: number): b
         }
         state.construction.splice(i, 1);
     }
-    state.supplyDirty = true;
     return true;
 }
 
@@ -43,7 +42,7 @@ export function transferState(
     // Every foreign unit left behind in the captured state falls back to its own territory.
     for (const army of [...state.armies.values()]) {
         if (army.nation === nation || army.stateId !== stateId || army.boundState !== undefined) continue;
-        const fallback = adjacentOwnStates(state, army.nation, stateId)[0] ?? RESERVE_STATE;
+        const fallback = reachableOwnStates(state, army.nation, stateId)[0] ?? RESERVE_STATE;
         army.stateId = fallback;
     }
 

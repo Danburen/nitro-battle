@@ -378,11 +378,13 @@ export function terrainStamp(biome: number, variant: number, city: TerrainCity):
     drawSlice(groundCtx, groundSlices(biome, variant)[0], GROUND_X, GROUND_Y, GROUND_SIZE);
     for (const item of sceneFor(biome, city, variant)) {
         const size = ITEM_SIZE * (ITEM_SCALES[item.kind] ?? 1);
+        // Shadows and rock plinths stay on the ground plane; only the stack
+        // itself is billboarded against the tilted camera.
         if (item.kind === "tree" || item.kind === "mountain" || item.kind === "hill") {
-            drawSlice(objectCtx, stackSlices("shadow", 0)[0], item.x, item.y + 2, size * 0.9);
+            drawSlice(groundCtx, stackSlices("shadow", 0)[0], item.x, item.y + 2, size * 0.9);
         }
         if (item.kind === "mountain") {
-            drawSlice(objectCtx, stackSlices("mountainBase", 0)[0], item.x, item.y + 2, size * 1.25);
+            drawSlice(groundCtx, stackSlices("mountainBase", 0)[0], item.x, item.y + 2, size * 1.25);
         }
         const layers = stackSlices(item.kind, item.variant);
         const step = VOLUME_STEPS[item.kind] ?? LAYER_STEP;

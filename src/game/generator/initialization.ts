@@ -6,7 +6,6 @@ import type { RandomSource } from "../../common/random/types.ts";
 import { spawnArmy } from "../armies.ts";
 import { initializeGarrison, refreshGarrisonCapacity } from "../battle.ts";
 import { armyUnitCap } from "../stateArmies.ts";
-import { computeSupply } from "../supply.ts";
 import { NEUTRAL } from "../types/world.ts";
 import { START_ORG } from "../types/organization.ts";
 import { UnitKind } from "../types/unit.ts";
@@ -96,8 +95,6 @@ export function initializeWorld(state: GameState, rand: RandomSource): void {
         }
     }
 
-    state.supply = computeSupply(state);
-    state.supplyDirty = false;
     const chips = nations.map((nation) => chipToken(nation.color, nation.name));
     state.log.push({
         day: 1,

@@ -3,7 +3,7 @@
  *
  * This is a derived view over `GameState`, never a second mutable store. The
  * active context is installed by `GameUI` for one game lifetime and cleared on
- * destroy. Derived costs (economy chains, supply, diplomacy) are intentionally
+ * destroy. Derived costs (economy chains, diplomacy) are intentionally
  * not mirrored here: expensive values stay explicit `game\`[[id:${value}]]\``
  * at the call site until real caching is added.
  */

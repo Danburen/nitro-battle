@@ -6,7 +6,7 @@ import type { BattleSide, StateBattle } from "../../game/types/battle.ts";
 import type { Army } from "../../game/types/organization.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import { battleWidthBreakdown } from "../../game/stateBattle.ts";
-import { regimentHp } from "../../game/rules.ts";
+import { regimentHp, stateBattleIsLanding } from "../../game/rules.ts";
 import { ORG_MAX } from "../../game/types/organization.ts";
 import { MAX_HP, type UnitKind, UNIT_PROFILES } from "../../game/types/unit.ts";
 import { t } from "../../i18n/index.ts";
@@ -20,6 +20,7 @@ interface BattlefieldTexts {
     readonly header: string;
     readonly attackerName: string;
     readonly defenderName: string;
+    readonly landing: string;
     readonly turn: string;
     readonly result: string;
     readonly width: string;
@@ -65,6 +66,7 @@ function battlefieldTexts(state: GameState, battle: StateBattle): BattlefieldTex
         logs: ["logs"],
         noLogs: ["noLogs"],
         close: ["close"],
+        landing: ["landing"],
     });
     const deploy = scopedTexts("panels.deploy.", {
         orgLabel: ["orgLabel"],
@@ -234,6 +236,8 @@ export function battlefieldHtml(state: GameState, battle: StateBattle): string {
             html`<span class="battle-width-block${slot < shownUsed ? ` ${side}` : ""}"></span>`);
     }).join("");
     const logs = battleLogs(battle);
+    const landing = stateBattleIsLanding(state, battle)
+        ? html`<span class="battle-landing-tag">${texts.landing}</span>` : "";
     const coalitionFlags = battle.attackers
         .filter((id) => id !== battle.attacker)
         .map((id) => nationFlagHtmlFor(state, id, 18))
@@ -248,6 +252,7 @@ export function battlefieldHtml(state: GameState, battle: StateBattle): string {
         reinforcementSide(state, battle, "defender", texts), texts, battle.width);
     const parts = trustedParts({
         turn: texts.turn,
+        landing,
         widthTip: tooltipAttrs(texts.width, texts.widthBreakdown),
         tugTip: tooltipAttrs(texts.engaged, texts.engagedSides(attackerCount, defenderCount, battle.width)),
         attackerFlag: nationFlagHtmlFor(state, battle.attacker, 28),
@@ -263,6 +268,7 @@ export function battlefieldHtml(state: GameState, battle: StateBattle): string {
             <div class="battle-heading">
                 <h2>${texts.title}</h2>
                 <span class="battle-result">${texts.result}</span>
+                ${parts.landing}
                 <span class="battle-turn">${parts.turn}</span>
             </div>
             <button type="button" class="btn btn-icon" data-action="battlefield-close" aria-label="${texts.close}">×</button>

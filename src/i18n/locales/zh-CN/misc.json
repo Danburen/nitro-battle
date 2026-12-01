@@ -59,7 +59,7 @@
   "misc.feed.dismiss": "关闭这条战报",
   "misc.feed.historyTitle": "历史战报",
   "misc.feed.close": "关闭战报历史",
-  "misc.layout.balanceTip": "开启后按开局实力补偿：领土少于同局平均的国家会获得补偿，每省工厂密度越低补得越多（额外州属农场与基础设施，各最多 +3，优先给最大的州）。领土越多补偿越少，最大的工业强国不补。基础设施同时提高产值与补给，小国更容易守住本土。关闭时保留生成出的原始强弱差距，世界更戏剧化。",
+  "misc.layout.balanceTip": "开启后按开局实力补偿：领土少于同局平均的国家会获得补偿，每省工厂密度越低补得越多（额外州属农场与基础设施，各最多 +3，优先给最大的州）。领土越多补偿越少，最大的工业强国不补。关闭时保留生成出的原始强弱差距，世界更戏剧化。",
   "misc.layout.terrain.seaLevel": "海洋占比",
   "misc.layout.terrain.basePeriod": "地形周期",
   "misc.layout.terrain.elevationExponent": "海岸锐度",

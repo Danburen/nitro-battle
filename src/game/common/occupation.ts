@@ -1,4 +1,4 @@
-/** Occupation efficiency shared by economy, supply and map display. */
+/** Occupation efficiency shared by economy and map display. */
 
 import { OCCUPATION_FACTOR_MIN } from "../types/economy.ts";
 import type { Province } from "../types/entities.ts";

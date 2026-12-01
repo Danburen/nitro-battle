@@ -19,8 +19,6 @@ test("save files round-trip state shape, armies and random cursors", () => {
     assert.ok(ArrayBuffer.isView(loaded.state.graph.mesh.triangles));
     assert.ok(loaded.state.armies instanceof Map);
     assert.deepEqual([...loaded.state.armies.keys()], [...original.state.armies.keys()]);
-    assert.equal(loaded.state.supply, null);
-    assert.equal(loaded.state.supplyDirty, true);
     assert.equal(loaded.state.graph.mesh.points, loaded.state.graph.sites);
 
     const restored = GameEngine.restore(loaded.state, loaded.rng);

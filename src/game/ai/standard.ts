@@ -1,7 +1,7 @@
 import type { RandomSource, SerializedRandomState } from "../../common/random/types.ts";
 import { claimedDefenseSites } from "../defense.ts";
 import { canBuild, canBuildProvince, canTrain, factoryTotals, resourceRates } from "../economy.ts";
-import { isHostileState, stateOwner, statesAdjacent } from "../rules.ts";
+import { isHostileState, stateOwner, statesReachable } from "../rules.ts";
 import { availableOrigins, canAttackState } from "../stateBattle.ts";
 import { armyUnitCap, nationUnitCount } from "../stateArmies.ts";
 import { BUILDING_PROFILES } from "../types/building.ts";
@@ -80,7 +80,7 @@ export class StandardAI implements AIController {
     private threatened(state: GameState, site: number): boolean {
         const regionId = state.provinces[site].stateId;
         for (const region of state.states) {
-            if (region.id === regionId || !statesAdjacent(state, region.id, regionId)) continue;
+            if (region.id === regionId || !statesReachable(state, region.id, regionId)) continue;
             if (!isHostileState(state, this.nationId, region.id)) continue;
             if ([...state.armies.values()].some((army) => army.nation === stateOwner(state, region.id)
                 && army.boundState === undefined && army.stateId === region.id && army.regiments.length > 0)) return true;
@@ -189,7 +189,7 @@ export class StandardAI implements AIController {
                 .reduce((count, army) => count + army.regiments.length, 0);
             if (available < 5) continue;
             for (const target of state.states) {
-                if (!statesAdjacent(state, region.id, target.id)) continue;
+                if (!statesReachable(state, region.id, target.id)) continue;
                 if (!canAttackState(state, this.nationId, target.id)) continue;
                 if (!availableOrigins(state, this.nationId, target.id).includes(region.id)) continue;
                 if (target.garrison > available * 4) continue;

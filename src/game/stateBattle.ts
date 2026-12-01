@@ -5,9 +5,9 @@ import { armiesOfState, reserveArmies } from "./armies.ts";
 import { applyDamage, armyHp, armyPower, battleWidth, garrisonArmiesOf, garrisonHp, refreshGarrisonCapacity, reinforcementChance, reinforcementEta, terrainModifiers, unitStatKind } from "./battle.ts";
 import type { GameCore } from "./core.ts";
 import { transferState } from "./conquest.ts";
-import { adjacentOwnStates, isHostileState, stateOwner } from "./rules.ts";
-import { supplyLevelForState } from "./supply.ts";
-import { BATTLE_BASE_WIDTH, COMBAT_HP_FACTOR, COMBAT_ORG_FACTOR, GARRISON_ATTRITION_FACTOR, ORG_ROUT_THRESHOLD } from "./types/battle.ts";
+import { isLandingRoute, reachableOwnStates, isHostileState, stateOwner } from "./rules.ts";
+import { seaLaneBetween } from "./naval/index.ts";
+import { BATTLE_BASE_WIDTH, COMBAT_HP_FACTOR, COMBAT_ORG_FACTOR, GARRISON_ATTRITION_FACTOR, ORG_ROUT_THRESHOLD, SEA_LANDING_ETA_BONUS } from "./types/battle.ts";
 import { DEPLOY_ORG, RESERVE_STATE } from "./types/organization.ts";
 import { pendingArmyIds } from "./types/unitOrders.ts";
 import type { Army } from "./types/organization.ts";
@@ -21,7 +21,7 @@ export function availableOrigins(state: GameState, nationId: number, targetState
     for (const battle of state.battles) {
         for (const origin of battle.originStates) committed.add(origin);
     }
-    return adjacentOwnStates(state, nationId, targetState).filter((id) => !committed.has(id));
+    return reachableOwnStates(state, nationId, targetState).filter((id) => !committed.has(id));
 }
 
 /** Several nations may assault one state, each from its own still-free states. */
@@ -62,16 +62,19 @@ export function canAttackWithArmy(state: GameState, armyId: number, targetState:
     return availableOrigins(state, army.nation, targetState).includes(army.stateId);
 }
 
-/** Width contributed by each side; both use the same ceiling. */
+/** Width contributed by each side; sea-borne origins share one narrow beachhead. */
 function widthParts(state: GameState, targetState: number, origins: readonly number[]): { attack: number; defense: number } {
     const target = state.states[targetState];
     const defense = target ? battleWidth(state, target) : 0;
-    const attack = origins.reduce((sum, id) => {
-        if (id === RESERVE_STATE) return sum + BATTLE_BASE_WIDTH;
-        const region = state.states[id];
-        return sum + (region ? battleWidth(state, region) : BATTLE_BASE_WIDTH);
-    }, 0);
-    return { attack, defense };
+    let attack = 0;
+    let beachhead = 0;
+    for (const id of origins) {
+        const region = id === RESERVE_STATE ? null : state.states[id];
+        const width = region ? battleWidth(state, region) : BATTLE_BASE_WIDTH;
+        if (id !== RESERVE_STATE && isLandingRoute(state, id, targetState)) beachhead += width;
+        else attack += width;
+    }
+    return { attack: attack + Math.min(beachhead, BATTLE_BASE_WIDTH), defense };
 }
 
 /** Width ceiling from every attacking state; never below the defender's own width. */
@@ -160,7 +163,10 @@ export function beginBattle(core: GameCore, nationId: number, targetState: numbe
         result: "ongoing",
         logs: [],
     };
-    battleLog(battle, t("game.stateBattle.logStart", { attacker: nationName(state, nationId), defender: nationName(state, defender) }));
+    const landing = origins.some((origin) => origin >= 0 && isLandingRoute(state, origin, targetState));
+    battleLog(battle, landing
+        ? t("game.stateBattle.logLanding", { attacker: nationName(state, nationId), defender: nationName(state, defender) })
+        : t("game.stateBattle.logStart", { attacker: nationName(state, nationId), defender: nationName(state, defender) }));
 
     // Home defenders enter up to the width; everyone else rolls to join later.
     const home = armiesOfState(state, targetState)
@@ -185,7 +191,7 @@ export function beginBattle(core: GameCore, nationId: number, targetState: numbe
 
     state.battles.push(battle);
     state.stats.battles++;
-    core.log(t("game.stateBattle.start", {
+    core.log(t(landing ? "game.stateBattle.startLanding" : "game.stateBattle.start", {
         attacker: core.nationChip(nationId), defender: core.nationChip(defender), state: region.name,
     }), "combat", nationId);
     core.emit({ type: "battle-start", battleId: battle.id, stateId: targetState, attacker: nationId, defender });
@@ -199,14 +205,23 @@ function makeReinforcement(
 ): ReinforcementEntry {
     const origin = originState;
     const originCenter = origin === RESERVE_STATE ? 0 : state.states[origin].center;
-    const distanceCost = origin === RESERVE_STATE ? 2 : Math.max(1, shortestStateCost(state, originCenter, state.states[targetState].center));
+    const landCost = origin === RESERVE_STATE
+        ? 2
+        : shortestStateCost(state, originCenter, state.states[targetState].center);
+    const lane = origin === RESERVE_STATE ? null : seaLaneBetween(state, origin, targetState);
+    const seaCost = lane ? lane.distance + SEA_LANDING_ETA_BONUS : Infinity;
+    const distanceCost = origin === RESERVE_STATE
+        ? 2
+        : Number.isFinite(seaCost)
+            ? Math.min(landCost, seaCost)
+            : Number.isFinite(landCost) ? Math.max(1, landCost) : 4;
     const statKind = unitStatKind(army);
     return {
         armyId: army.id,
         side,
         originState: origin,
         eta: reinforcementEta(army, distanceCost, statKind),
-        chance: reinforcementChance(army, supplyAtOrigin(state, origin), statKind),
+        chance: reinforcementChance(army, statKind),
     };
 }
 
@@ -251,11 +266,7 @@ export function registerBattleReinforcement(
     return true;
 }
 
-function supplyAtOrigin(state: GameState, origin: number): number {
-    if (origin === RESERVE_STATE) return 1;
-    return supplyLevelForState(state, origin);
-}
-
+/** Land travel cost between two state centres; Infinity when no land route exists. */
 function shortestStateCost(state: GameState, from: number, to: number): number {
     const costs = new Map<number, number>([[from, 0]]);
     const queue = [from];
@@ -272,7 +283,7 @@ function shortestStateCost(state: GameState, from: number, to: number): number {
             queue.push(next);
         }
     }
-    return 4;
+    return Infinity;
 }
 
 /** Broken units and morale-broken sides leave the field and rejoin the queue later. */
@@ -315,7 +326,7 @@ function retreatCollapsed(state: GameState, battle: StateBattle): void {
 /** Prefer the same friendly state, then an adjacent one, otherwise the national reserve. */
 function retreatArmy(state: GameState, army: Army, battle: StateBattle): void {
     if (army.boundState !== undefined) return;
-    const candidates = adjacentOwnStates(state, army.nation, battle.stateId);
+    const candidates = reachableOwnStates(state, army.nation, battle.stateId);
     if (stateOwner(state, battle.stateId) === army.nation) candidates.unshift(battle.stateId);
     if (candidates.length > 0) {
         candidates.sort((a, b) => armiesOfState(state, a).length - armiesOfState(state, b).length || a - b);
@@ -483,7 +494,7 @@ function finishBattle(core: GameCore, battle: StateBattle, result: BattleResult,
             const originOwned = slot.originState === RESERVE_STATE || stateOwner(state, slot.originState) === army.nation;
             army.stateId = originOwned
                 ? slot.originState
-                : adjacentOwnStates(state, army.nation, battle.stateId)[0] ?? RESERVE_STATE;
+                : reachableOwnStates(state, army.nation, battle.stateId)[0] ?? RESERVE_STATE;
         }
     }
     if (captured) {

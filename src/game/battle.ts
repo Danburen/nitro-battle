@@ -2,7 +2,7 @@
 
 import { BIOME_PROFILES } from "./terrain/biome.ts";
 import { orgFactor } from "./rules.ts";
-import { BATTLE_BASE_WIDTH, BATTLE_WIDTH_CAP, BATTLE_WIDTH_PER_ADMIN, BATTLE_WIDTH_PER_FORT, REINFORCE_CHANCE_BASE, REINFORCE_CHANCE_MAX, REINFORCE_CHANCE_MIN, REINFORCE_CHANCE_PER_ATK, REINFORCE_CHANCE_PER_MP, REINFORCE_CHANCE_PER_SUPPLY, TERRAIN_ATTACK_PENALTY_CAP, TERRAIN_ATTACK_PENALTY_PER_COST, TERRAIN_DEFENSE_BONUS_CAP, TERRAIN_DEFENSE_BONUS_PER_COST } from "./types/battle.ts";
+import { BATTLE_BASE_WIDTH, BATTLE_WIDTH_CAP, BATTLE_WIDTH_PER_ADMIN, BATTLE_WIDTH_PER_FORT, REINFORCE_CHANCE_BASE, REINFORCE_CHANCE_MAX, REINFORCE_CHANCE_MIN, REINFORCE_CHANCE_PER_ATK, REINFORCE_CHANCE_PER_MP, TERRAIN_ATTACK_PENALTY_CAP, TERRAIN_ATTACK_PENALTY_PER_COST, TERRAIN_DEFENSE_BONUS_CAP, TERRAIN_DEFENSE_BONUS_PER_COST } from "./types/battle.ts";
 import { MAX_HP, UNIT_PROFILES } from "./types/unit.ts";
 import type { Army } from "./types/organization.ts";
 import type { StateRegion } from "./types/entities.ts";
@@ -101,12 +101,11 @@ export function armyAttack(army: Army, statKind?: UnitKind): number {
     return alive.reduce((sum, regiment) => sum + UNIT_PROFILES[statKind ?? regiment.kind].atk, 0) / alive.length;
 }
 
-/** Entry chance combines movement speed, attack strength and origin supply. */
-export function reinforcementChance(army: Army, supply: number, statKind?: UnitKind): number {
+/** Entry chance combines movement speed and attack strength. */
+export function reinforcementChance(army: Army, statKind?: UnitKind): number {
     const chance = REINFORCE_CHANCE_BASE
         + REINFORCE_CHANCE_PER_MP * armySpeed(army, statKind)
-        + REINFORCE_CHANCE_PER_ATK * armyAttack(army, statKind)
-        + REINFORCE_CHANCE_PER_SUPPLY * Math.max(0, Math.min(1, supply));
+        + REINFORCE_CHANCE_PER_ATK * armyAttack(army, statKind);
     return Math.max(REINFORCE_CHANCE_MIN, Math.min(REINFORCE_CHANCE_MAX, chance));
 }
 

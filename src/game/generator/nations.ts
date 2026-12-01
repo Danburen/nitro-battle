@@ -8,21 +8,9 @@ import { NATION_COUNT_MAX } from "../../types/settings.ts";
 import type { Nation, Province, StateRegion } from "../types/entities.ts";
 import type { AITendencyId } from "../ai/types.ts";
 import { aiTendencyDeck } from "../ai/tendencies.ts";
+import { stateLandAdjacency } from "../naval/land.ts";
 import { makeCity } from "./cities.ts";
 import type { NameGenerator } from "./names.ts";
-
-export function stateAdjacency(graph: VoronoiGraph, provinces: readonly Province[], states: readonly StateRegion[]): number[][] {
-    return states.map((region) => {
-        const neighbors = new Set<number>();
-        for (const site of region.provinces) {
-            for (const edge of graph.adjacency[site]) {
-                const neighbor = provinces[edge.site].stateId;
-                if (neighbor >= 0 && neighbor !== region.id) neighbors.add(neighbor);
-            }
-        }
-        return [...neighbors].sort((a, b) => a - b);
-    });
-}
 
 function pickCapitalStates(graph: VoronoiGraph, states: readonly StateRegion[], candidates: readonly number[], count: number, rand: RandomSource): number[] {
     const capitals = [candidates[rand.nextInt(0, candidates.length)]];
@@ -268,7 +256,7 @@ export function generateNations(
     const count = Math.min(nationCount, candidates.length, NATION_COUNT_MAX);
     const capitals = pickCapitalStates(graph, states, candidates, count, rand);
     const weights = nationSizeWeights(capitals.length, rand);
-    const adjacency = stateAdjacency(graph, provinces, states);
+    const adjacency = stateLandAdjacency(graph, provinces, states);
     const owners = assignStateTerritories(states, adjacency, capitals, weights);
     for (const region of states) {
         for (const site of region.provinces) provinces[site].owner = owners[region.id];

@@ -120,7 +120,6 @@ function assertPayload(parsed: Record<string, unknown>): void {
     ]) array(state[key], `state.${key}`);
     const cooldowns = object(state.requestCooldown, "state.requestCooldown");
     for (const [kind, matrix] of Object.entries(cooldowns)) array(matrix, `state.requestCooldown.${kind}`);
-    if (state.supply !== null) invalid("state.supply 必须由存档重新计算");
 
     assertRng(parsed.rng);
 }

@@ -61,6 +61,8 @@ export interface StateBattle {
 
 /** Base width before the defended state's fort and military-building bonus. */
 export const BATTLE_BASE_WIDTH = 2;
+/** Extra travel cost for the sea leg of a landing; sea crossings stay slower than land. */
+export const SEA_LANDING_ETA_BONUS = 3;
 /** Width added per fort level in the defended state. */
 export const BATTLE_WIDTH_PER_FORT = 2;
 /** Width added by the state's admin/command building. */
@@ -81,10 +83,9 @@ export const TERRAIN_ATTACK_PENALTY_CAP = 0.35;
 export const TERRAIN_DEFENSE_BONUS_PER_COST = 0.07;
 export const TERRAIN_DEFENSE_BONUS_CAP = 0.18;
 
-/** Reinforcement roll bounds, before movement and supply bonuses. */
-export const REINFORCE_CHANCE_BASE = 0.35;
+/** Reinforcement roll bounds, before movement and attack bonuses. */
+export const REINFORCE_CHANCE_BASE = 0.6;
 export const REINFORCE_CHANCE_PER_MP = 0.08;
 export const REINFORCE_CHANCE_PER_ATK = 0.02;
-export const REINFORCE_CHANCE_PER_SUPPLY = 0.25;
 export const REINFORCE_CHANCE_MIN = 0.15;
 export const REINFORCE_CHANCE_MAX = 0.95;

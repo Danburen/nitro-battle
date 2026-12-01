@@ -1,10 +1,7 @@
-/** Pure infrastructure curves shared by economy, rules, supply and construction. */
+/** Pure infrastructure curves shared by economy, rules and construction. */
 
 import { INFRASTRUCTURE_MAX } from "../types/building.ts";
-import {
-    RESOURCE_INFRASTRUCTURE_BASE, RESOURCE_INFRASTRUCTURE_PER_LEVEL,
-    SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL,
-} from "../types/economy.ts";
+import { RESOURCE_INFRASTRUCTURE_BASE, RESOURCE_INFRASTRUCTURE_PER_LEVEL } from "../types/economy.ts";
 import { NEUTRAL } from "../types/world.ts";
 import type { GameState } from "../types/state.ts";
 
@@ -35,8 +32,4 @@ export function infrastructureBuildMultiplier(level: number): number {
 
 export function infrastructureMoveMultiplier(level: number): number {
     return 1 - 0.05 * clampInfrastructure(level);
-}
-
-export function infrastructureSupplyBonus(level: number): number {
-    return SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL * clampInfrastructure(level);
 }

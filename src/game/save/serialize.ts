@@ -48,8 +48,6 @@ function serializeState(state: GameState): SerializedGameState {
         battles: state.battles,
         construction: state.construction,
         unitOrders: state.unitOrders,
-        supply: null,
-        supplyDirty: true,
         day: state.day,
         seasonIndex: state.seasonIndex,
         selected: state.selected,

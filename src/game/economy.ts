@@ -6,7 +6,6 @@ import {
     INDUSTRY_CAP_PER_CITY, MANPOWER_INTAKE_RATE, OCCUPATION_BASE_GROWTH,
     POPULATION_GROWTH_BASE, POPULATION_GROWTH_FOOD_RATIO, POPULATION_MAX, PP_CAP,
     RAW_PER_PROD_FACTORY, RAW_SHORTAGE_INDUSTRY_FACTOR, RESOURCE_CAPS, STABILITY_BASE,
-    SUPPLY_RANGE_CAPITAL, SUPPLY_RANGE_CITY,
 } from "./types/economy.ts";
 import { NEUTRAL } from "./types/world.ts";
 import { effectsOf } from "./ai/tendencies.ts";
@@ -20,7 +19,7 @@ import { populationIdentity, stabilityOf, stabilityPolitics, stabilityProduction
 import type { StabilityInputs, StabilitySnapshot } from "./stability.ts";
 import {
     clampInfrastructure, infrastructureBuildMultiplier, infrastructureLevel, infrastructureMoveMultiplier,
-    infrastructureOutputMultiplier, infrastructureSupplyBonus, resourceYieldMultiplier,
+    infrastructureOutputMultiplier, resourceYieldMultiplier,
 } from "./common/infrastructure.ts";
 import { occupationFactor } from "./common/occupation.ts";
 import { applyModifiers } from "./modifiers/index.ts";
@@ -28,7 +27,7 @@ import type { ModifierContext, ModifierTraces } from "./modifiers/index.ts";
 
 export {
     clampInfrastructure, infrastructureBuildMultiplier, infrastructureLevel, infrastructureMoveMultiplier,
-    infrastructureOutputMultiplier, infrastructureSupplyBonus, occupationFactor, resourceYieldMultiplier,
+    infrastructureOutputMultiplier, occupationFactor, resourceYieldMultiplier,
 };
 
 /** One province's daily resource contribution, before any global policy multiplier. */
@@ -611,13 +610,3 @@ export const REINFORCE_COST: Readonly<Record<UnitKind, { funds: number; manpower
     [UnitKind.ARTILLERY]: { funds: 15, manpower: 4, industry: 3 },
     [UnitKind.GARRISON]: { funds: 0, manpower: 0, industry: 0 },
 };
-
-/** Supply coverage radiates from capitals and cities only; supply centres no longer exist. */
-export function supplySourceRange(_state: GameState, province: Province): number {
-    if (province.owner === NEUTRAL) return 0;
-    const factor = occupationFactor(province, province.owner);
-    return Math.max(
-        province.isCapital ? SUPPLY_RANGE_CAPITAL * factor : 0,
-        province.isCity ? SUPPLY_RANGE_CITY * factor : 0,
-    );
-}

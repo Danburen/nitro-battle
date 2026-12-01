@@ -18,7 +18,6 @@
   "modifier.infrastructure.output": "[[infrastructure]]工厂产能 {{token}}",
   "modifier.infrastructure.construction": "[[infrastructure]]施工 {{token}}",
   "modifier.infrastructure.movement": "[[infrastructure]][[movement]]成本 {{token}}",
-  "modifier.infrastructure.supply": "[[infrastructure]][[supply]] {{token}}",
   "modifier.occupation.yield": "[[occupation]]产出 {{token}}",
   "modifier.shortage.industry": "缺[[raw]] {{token}}",
   "modifier.shortage.population": "缺[[food]]人口增长 {{token}}",

@@ -5,7 +5,7 @@ export const ORG_MAX = 100;
 /** Org of a freshly deployed army / newly merged regiments. */
 export const DEPLOY_ORG = 50;
 export const START_ORG = 80;
-/** Org recovered per day; supply no longer affects regeneration. */
+/** Org recovered per day. */
 export const ORG_REGEN = 9;
 export const UNPAID_UPKEEP_ORG_PENALTY = 5;
 /** Org lost by a unit whenever it is relocated inside friendly territory. */

@@ -1,14 +1,14 @@
-/** Infrastructure curves, registered once for economy, rules, supply and build UI. */
+/** Infrastructure curves, registered once for economy, rules and build UI. */
 
 import {
     infrastructureBuildMultiplier, infrastructureLevel, infrastructureMoveMultiplier,
-    infrastructureOutputMultiplier, infrastructureSupplyBonus, resourceYieldMultiplier,
+    infrastructureOutputMultiplier, resourceYieldMultiplier,
 } from "../../common/infrastructure.ts";
 import { registerModifierFactory } from "../registry.ts";
 
 registerModifierFactory({
     id: "infrastructure",
-    targets: ["factoryOutput", "resourceYield", "constructionSpeed", "movementCost", "supply"],
+    targets: ["factoryOutput", "resourceYield", "constructionSpeed", "movementCost"],
     build(ctx) {
         const site = ctx.provinceSite;
         if (site === undefined) return [];
@@ -29,10 +29,6 @@ registerModifierFactory({
             {
                 id: "infrastructure.move", target: "movementCost", op: "multiply",
                 value: infrastructureMoveMultiplier(level), source: "infrastructure", localeKey: "modifier.infrastructure.movement",
-            },
-            {
-                id: "infrastructure.supply", target: "supply", op: "add",
-                value: infrastructureSupplyBonus(level), source: "infrastructure",
             },
         ];
     },

@@ -312,7 +312,7 @@ function harness(t: TestContext, state = fixture()) {
     tooltipEl.children.set("strong", tooltipTitle);
     tooltipEl.children.set("p", tooltipBody);
     const hudAnchor = new TestElement();
-    hudAnchor.dataset.tooltipTitle = "HUD [[supply]]";
+    hudAnchor.dataset.tooltipTitle = "HUD [[fort]]";
     hudAnchor.dataset.tooltipBody = "HUD details";
     const intelEl = new TestElement();
     intelEl.children.set(".panel-body", new TestElement());
@@ -892,7 +892,7 @@ test("map tooltip never replaces HUD, shared hides reset hover, and occluded can
     h.tick(0);
     h.tick(800);
     h.documentEvent("pointerover");
-    assert.equal(h.tooltipTitle.innerHTML, 'HUD <span class="game-text game-text--plain">补给</span>');
+    assert.equal(h.tooltipTitle.innerHTML, 'HUD <span class="game-text game-text--plain">要塞</span>');
     assert.equal(h.canvas.getAttribute("aria-describedby"), null);
     const show = h.mapRequests.find((request) => request.action === "show")!;
     document.dispatchEvent(new CustomEvent(MAP_TOOLTIP_EVENT, { detail: show }));

@@ -59,7 +59,6 @@ export const TEXT_TERMS = {
     farm: { label: "农场", tone: "funds", icon: "building-farm", style: "plain", compare: "atLeast" },
     infrastructure: { label: "基础设施", tone: "construction", icon: "building-infrastructure", style: "plain", compare: "atLeast" },
     admin: { label: "行政中心", tone: "politics", icon: "building-admin", style: "plain", compare: "atLeast" },
-    supply: { label: "补给", tone: "manpower", icon: "building-supply", style: "plain", compare: "atLeast" },
     fort: { label: "要塞", tone: "construction", icon: "building-fort", style: "plain", compare: "atLeast" },
     production: { label: "生产", tone: "industry", style: "plain" },
     idle: { label: "闲置", tone: "construction", style: "plain", compare: "atMost" },

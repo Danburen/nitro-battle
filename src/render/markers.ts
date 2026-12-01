@@ -77,6 +77,8 @@ export interface MarkerOptions {
     readonly constructionKind: BuildingKind | null;
     readonly constructionOverlay: ConstructionOverlay | null;
     readonly zoom: number;
+    /** Vertical foreshortening of the map plane; 1 is straight top-down. */
+    readonly tilt: number;
     /** Amber ＋ on empty own states only while assigning or drag-transferring units. */
     readonly showEmptyHints: boolean;
     /** False on the wide overview, where city/resource icons are too small to read. */
@@ -97,12 +99,6 @@ export function drawProvinceMarkers(
     const center = cell.bounded ? cell.centroid : graph.sites[site];
     const { width, height } = graph.domain;
 
-    const regionType = regionTypeOf(province);
-    const urban = regionType === "remoteCity" || regionType === "developedCity" || regionType === "metropolis";
-    if (regionType && options.mapMode === "province" && options.showDetailMarkers !== false
-        && (urban || options.zoom >= SETTLEMENT_MARKER_MIN_ZOOM)) {
-        drawCityMarker(ctx, center, width, height, regionType, province.isCapital);
-    }
     if (options.mapMode === "province") {
         const region = province.stateId >= 0 ? state.states[province.stateId] : undefined;
         if (region && region.center === site) {
@@ -117,6 +113,29 @@ export function drawProvinceMarkers(
             }
         }
     }
+}
+
+/**
+ * City blocks are drawn per frame, not baked into the base map, so they can
+ * stay upright while the ground plane foreshortens under the zoom tilt.
+ */
+export function drawCityMarkers(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    site: number,
+    options: MarkerOptions,
+): void {
+    if (options.constructionActive || options.mapMode !== "province") return;
+    const { graph, terrain, provinces } = state;
+    if (!terrain.passable[site]) return;
+    const province = provinces[site];
+    const regionType = regionTypeOf(province);
+    const urban = regionType === "remoteCity" || regionType === "developedCity" || regionType === "metropolis";
+    if (!regionType || options.showDetailMarkers === false
+        || (!urban && options.zoom < SETTLEMENT_MARKER_MIN_ZOOM)) return;
+    const cell = graph.cells[site];
+    const center = cell.bounded ? cell.centroid : graph.sites[site];
+    drawCityMarker(ctx, center, graph.domain.width, graph.domain.height, regionType, province.isCapital, options.tilt);
 }
 
 /** Icon-and-count rows for every province in the resource map mode. */
@@ -282,7 +301,7 @@ export function drawRegionMarkers(
             for (let oy = firstY; oy <= lastY; oy++) {
                 ctx.save();
                 ctx.translate(point.x + ox * width, point.y + oy * height);
-                ctx.scale(scale, scale);
+                ctx.scale(scale, scale / options.tilt);
                 ctx.strokeStyle = "rgba(230, 237, 243, 0.65)";
                 ctx.lineWidth = 1;
                 ctx.beginPath();
@@ -367,7 +386,7 @@ export function drawProvinceCapacityMarkers(
                     || y + marginY < minY || y - marginY > maxY) continue;
                 ctx.save();
                 ctx.translate(x, y);
-                ctx.scale(scale, scale);
+                ctx.scale(scale, scale / options.tilt);
                 ctx.fillStyle = "rgba(13, 17, 23, 0.9)";
                 ctx.strokeStyle = pending ? "rgba(63, 185, 80, 0.9)" : "rgba(230, 237, 243, 0.55)";
                 ctx.lineWidth = pending ? 1.5 : 1;
@@ -402,6 +421,7 @@ export function drawCityMarker(
     height: number,
     regionType: RegionType = "remoteCity",
     capital = false,
+    tilt = 1,
 ): void {
     const size = regionType === "metropolis" ? 11.5
         : regionType === "developedCity" || regionType === "remoteCity" ? 9.8
@@ -412,8 +432,23 @@ export function drawCityMarker(
             const x = center.x + ox * width;
             const y = center.y + oy * height;
             if (x < -28 || x > width + 28 || y < -38 || y > height + 32) continue;
+            if (tilt < 1) {
+                // A flat contact shadow anchors the billboarded blocks to the ground.
+                ctx.save();
+                ctx.globalAlpha = 0.2;
+                ctx.fillStyle = "#05080d";
+                ctx.beginPath();
+                ctx.ellipse(x, y + size * 0.45, size * 0.55, Math.max(1, size * 0.2), 0, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
             ctx.save();
             ctx.imageSmoothingEnabled = false;
+            if (tilt < 1) {
+                ctx.translate(x, y);
+                ctx.scale(1, 1 / tilt);
+                ctx.translate(-x, -y);
+            }
             drawSprite(ctx, kind, x, y + 2, size);
             ctx.restore();
         }

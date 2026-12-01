@@ -29,7 +29,6 @@ const TARGET_TERM: Readonly<Record<ModifierTarget, TextKey>> = {
     stabilityTarget: "stability",
     movementCost: "movement",
     constructionSpeed: "construction",
-    supply: "supply",
     combatAttack: "attack",
     combatDefense: "defense",
 };
