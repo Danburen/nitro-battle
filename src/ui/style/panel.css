@@ -146,25 +146,6 @@
     color: var(--site-muted);
 }
 
-.unit-none {
-    font-size: calc(12px * var(--site-type, 1));
-    color: var(--site-muted);
-    border: 1px dashed var(--site-border);
-    border-radius: var(--site-radius);
-    padding: calc(8px * var(--site-space, 1));
-    text-align: center;
-}
-
-.unit-card {
-    display: flex;
-    gap: calc(10px * var(--site-space, 1));
-    align-items: flex-start;
-    border: 1px solid var(--border-muted);
-    border-radius: var(--site-radius);
-    padding: calc(8px * var(--site-space, 1));
-    background: var(--site-bg);
-}
-
 .unit-glyph {
     flex: none;
     width: 36px;
@@ -184,43 +165,6 @@
     width: 32px;
     height: 25px;
     font-size: 12px;
-}
-
-.unit-info {
-    min-width: 0;
-    flex: 1;
-}
-
-.unit-name {
-    font-size: calc(12px * var(--site-type, 1));
-    font-weight: 600;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-}
-
-.hp-pips {
-    display: flex;
-    gap: 2px;
-    margin: 5px 0 4px;
-}
-
-.pip {
-    width: 9px;
-    height: 5px;
-    border-radius: 2px;
-    background: #21262d;
-}
-
-.pip.on {
-    background: var(--green-fg);
-}
-
-.unit-stats {
-    font-size: calc(11px * var(--site-type, 1));
-    color: var(--site-muted);
-    font-family: var(--mono);
 }
 
 .status-pill {
@@ -251,19 +195,8 @@
     background: var(--red);
 }
 
-.action-row {
-    display: flex;
-    gap: 8px;
-    margin-top: calc(10px * var(--site-space, 1));
-}
-
-.action-row .btn {
-    flex: 1;
-}
-
 .micro-hint {
     margin: calc(8px * var(--site-space, 1)) 0 0;
     font-size: calc(11px * var(--site-type, 1));
     color: var(--site-muted);
 }
-

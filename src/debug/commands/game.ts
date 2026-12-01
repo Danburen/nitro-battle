@@ -33,7 +33,7 @@ export function registerGameCommands(registry: CommandRegistry<DebugContext>): v
                 ui.endTurn();
                 done++;
             }
-            return `已结束 ${done} 个回合 · 当前第 ${engine.state.day} 天${engine.state.winner !== null ? " · 战局已结束" : ""}`;
+            return `已结束 ${done} 个回合，当前第 ${engine.state.day} 回合${engine.state.winner !== null ? "，战局已结束" : ""}`;
         },
     });
 
@@ -54,7 +54,7 @@ export function registerGameCommands(registry: CommandRegistry<DebugContext>): v
     registry.register({
         name: "select",
         usage: "select <省份索引|off>",
-        help: "直接选中省份（不改军团命令）",
+        help: "直接选中省份（不改单位命令）",
         run(args, ctx) {
             const engine = requireEngine(ctx);
             if (args[0] === "off") engine.select(null);
@@ -70,28 +70,29 @@ export function registerGameCommands(registry: CommandRegistry<DebugContext>): v
 
     registry.register({
         name: "army",
-        usage: "army <军团ID>",
-        help: "选中军团所在的省份",
+        usage: "army <单位ID>",
+        help: "选中单位所在的州",
         run(args, ctx) {
             const engine = requireEngine(ctx);
             const id = Number(args[0]);
-            const army = engine.state.armies.get(id);
-            if (!army) throw new Error("军团 ID 无效");
-            engine.select(army.province);
+            const state = engine.state;
+            const army = state.armies.get(id);
+            if (!army) throw new Error("单位 ID 无效");
+            if (army.stateId >= 0) engine.select(state.states[army.stateId].center);
             requireUI(ctx).refresh();
-            return `已选中军团 ${id} 所在省份 ${army.province}`;
+            return `已选中单位 ${id} 所在州 ${army.stateId >= 0 ? state.states[army.stateId].name : "预备队"}`;
         },
     });
 
     registry.register({
         name: "armies",
         usage: "armies",
-        help: "列出全部军团的简表",
+        help: "列出全部单位的简表",
         run(_args, ctx) {
             const state = requireEngine(ctx).state;
             const lines = [...state.armies.values()].map((army) =>
-                `#${army.id} 国${army.nation} ${army.name} @${army.province} 团${army.regiments.length} 组织${army.org}`);
-            return lines.length ? lines.join("\n") : "当前没有军团";
+                `#${army.id} 国${army.nation} ${army.name}${army.boundState !== undefined ? " [驻军]" : ""} @州${army.stateId} 队${army.regiments.length} 组织${army.org}`);
+            return lines.length ? lines.join("\n") : "当前没有单位";
         },
     });
 

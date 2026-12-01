@@ -1,13 +1,13 @@
-import { activeSupplyCenter, infrastructureLevel, infrastructureSupplyBonus, supplySourceRange } from "./economy.ts";
-import { SUPPLY_CENTER_BONUS, SUPPLY_ORG_MIN_FACTOR, SUPPLY_RANGE_CENTER } from "./types/economy.ts";
+/** Supply coverage. Supply centres are gone; supply only feeds battle reinforcements. */
+
+import { infrastructureLevel, infrastructureSupplyBonus, supplySourceRange } from "./economy.ts";
 import type { GameState } from "./types/state.ts";
 import type { SupplyMap } from "./types/economy.ts";
 
-// Separate caches prevent short-range sources from suppressing farther, longer-range sources.
+/** Distance coverage from owned cities/capitals, plus a local infrastructure bonus. */
 export function computeSupply(state: GameState): SupplyMap {
     const count = state.provinces.length;
     const baseLevel = new Float64Array(count);
-    const centerBoost = new Float64Array(count);
     const level = new Float32Array(count);
     const distance = new Float32Array(count).fill(2);
     const sources: number[] = [];
@@ -17,7 +17,6 @@ export function computeSupply(state: GameState): SupplyMap {
         const range = supplySourceRange(state, province);
         if (range <= 0) continue;
         sources.push(province.site);
-        const center = activeSupplyCenter(province);
         const costs = new Float64Array(count).fill(Infinity);
         costs[province.site] = 0;
         const open = [{ site: province.site, cost: 0 }];
@@ -29,9 +28,6 @@ export function computeSupply(state: GameState): SupplyMap {
             const ratio = current.cost / range;
             baseLevel[current.site] = Math.max(baseLevel[current.site], 1 - ratio);
             distance[current.site] = Math.min(distance[current.site], ratio);
-            if (center) {
-                centerBoost[current.site] = Math.max(centerBoost[current.site], 1 - current.cost / SUPPLY_RANGE_CENTER);
-            }
             for (const edge of state.graph.adjacency[current.site]) {
                 const next = edge.site;
                 if (!state.terrain.passable[next] || state.provinces[next].owner !== province.owner) continue;
@@ -43,10 +39,8 @@ export function computeSupply(state: GameState): SupplyMap {
         }
     }
     for (let site = 0; site < count; site++) {
-        // Distance sets the base; center and infrastructure add points, but 100% is the ceiling.
-        const supply = baseLevel[site] + SUPPLY_CENTER_BONUS * centerBoost[site]
-            + infrastructureSupplyBonus(infrastructureLevel(state, site));
-        level[site] = Math.max(0, Math.min(1, supply));
+        level[site] = Math.max(0, Math.min(1,
+            baseLevel[site] + infrastructureSupplyBonus(infrastructureLevel(state, site))));
     }
     return { level, distance, sources };
 }
@@ -60,11 +54,11 @@ function ensureSupply(state: GameState): SupplyMap {
 }
 
 export function supplyLevel(state: GameState, site: number): number {
-    return ensureSupply(state).level[site];
+    return ensureSupply(state).level[site] ?? 0;
 }
 
-/** Org and garrison recovery speed only; combat strength never reads supply. */
-export function supplyRecoveryFactor(state: GameState, site: number): number {
-    const level = Math.max(0, Math.min(1, supplyLevel(state, site)));
-    return SUPPLY_ORG_MIN_FACTOR + (1 - SUPPLY_ORG_MIN_FACTOR) * level;
+/** Average supply coverage of a state's capital, used by reinforcement rolls. */
+export function supplyLevelForState(state: GameState, stateId: number): number {
+    const region = state.states[stateId];
+    return region ? supplyLevel(state, region.center) : 0;
 }

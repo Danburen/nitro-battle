@@ -1,5 +1,5 @@
-import { html } from "./text.ts";
-import { renderUiView, resolveTexts, trustedParts } from "./view.ts";
+import { html } from "../common/text/text.ts";
+import { renderUiView, resolveTexts, trustedParts } from "../common/dom/view.ts";
 
 export interface ConfirmChoice {
     readonly value: string;

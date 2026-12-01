@@ -31,14 +31,6 @@
     accent-color: var(--site-accent);
 }
 
-.slider-scale {
-    display: flex;
-    justify-content: space-between;
-    font-family: var(--mono);
-    font-size: calc(10px * var(--site-type, 1));
-    color: var(--site-muted);
-}
-
 .newgame-advanced {
     border: 1px solid var(--border-muted);
     border-radius: var(--site-radius);
@@ -157,13 +149,6 @@
     color: var(--site-fg);
 }
 
-.field-hint {
-    margin: 0;
-    font-size: calc(11px * var(--site-type, 1));
-    line-height: 1.5;
-    color: var(--site-muted);
-}
-
 /* National tendency: narrow dropdown + one-line blurb + shared full-detail hover. */
 .tendency-control {
     display: flex;
@@ -243,6 +228,17 @@ select:focus {
     flex: 1;
 }
 
+/* Pause menu: one full-width action per row. */
+.pause-actions {
+    flex-direction: column;
+}
+
+.pause-actions .btn {
+    flex: none;
+    justify-content: flex-start;
+    width: 100%;
+}
+
 .start-summary {
     list-style: none;
     margin: calc(16px * var(--site-space, 1)) 0 0;
@@ -286,4 +282,3 @@ select:focus {
     font-size: calc(11px * var(--site-type, 1));
     color: var(--site-muted);
 }
-

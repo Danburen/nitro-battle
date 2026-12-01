@@ -30,9 +30,7 @@
     .hint {
         display: none;
     }
-}
-
-@media (max-width: 820px) {
+}@media (max-width: 820px) {
     .hud-tl,
     .hud-tr {
         width: 272px;
@@ -40,10 +38,6 @@
 
     .deploy-workbench {
         grid-template-columns: 1fr;
-    }
-
-    .hud-actions {
-        flex-wrap: wrap;
     }
 
     .hud-bl {
@@ -54,10 +48,6 @@
 
     .hud-bc {
         left: 12px;
-    }
-
-    .hud-status {
-        gap: 6px;
     }
 
     .btn {
@@ -74,13 +64,6 @@
 
     .mode-text span {
         display: none;
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    * {
-        transition-duration: 0.01ms !important;
-        animation-duration: 0.01ms !important;
     }
 }
 

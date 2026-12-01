@@ -1,14 +1,18 @@
-import { persistLocale } from "./i18n/bootstrap.ts";
 import "./style/index.css";
 import { GameEngine } from "./game/engine.ts";
 import type { EngineEvent } from "./game/types/events.ts";
 import type { GameState } from "./game/types/state.ts";
-import type { UnitKind } from "./game/types/unit.ts";
-import type { GameSettings, TerrainTuning } from "./types/settings.ts";
+import type { GameSettings, RandomMode, TerrainTuning } from "./types/settings.ts";
 import { mapSizeForCells } from "./types/settings.ts";
 import { generateWorld, buildWorld } from "./game/generator/index.ts";
 import { DEFAULT_TERRAIN_PARAMS } from "./game/terrain/biome.ts";
 import { applyPlayerTendency, setPlayerNation } from "./game/player.ts";
+import { armiesOfState } from "./game/armies.ts";
+import { canReinforceLegion } from "./game/stateArmies.ts";
+import { canAttackWithArmy } from "./game/stateBattle.ts";
+import type { TransferOutcome } from "./game/stateArmies.ts";
+import { UNIT_PROFILES } from "./game/types/unit.ts";
+import { stateOwner } from "./game/rules.ts";
 import { AI_TENDENCY_IDS } from "./game/ai/tendencies/index.ts";
 import type { AITendencyId } from "./game/ai/types.ts";
 import { MapRenderer } from "./render/renderer.ts";
@@ -18,10 +22,10 @@ import { SoundManager } from "./audio/index.ts";
 import type { SoundContext } from "./audio/index.ts";
 import { desktop } from "./desktop.ts";
 import { initGuide } from "./guide.ts";
-import { getLocale, isLocale, setLocale, t } from "./i18n/index.ts";
-import { html, setGameText } from "./ui/text.ts";
+import { t } from "./i18n/index.ts";
+import { html, setGameText } from "./common/text/text.ts";
 import { nationFlagHtmlFor } from "./ui/flags.ts";
-import { renderUiView, trustedParts } from "./ui/view.ts";
+import { renderUiView, trustedParts } from "./common/dom/view.ts";
 import { setTendencyTip, tendencyBlurbOf } from "./ui/tendency.ts";
 import { nationDisplayColor } from "./game/access.ts";
 import { createDebug } from "./debug/bootstrap.ts";
@@ -30,6 +34,9 @@ import { DebugJournal } from "./debug/services/journal.ts";
 import { mountTerminal } from "./debug/terminal.ts";
 import { readLaunchSettings } from "./debug/commands/world.ts";
 import type { DebugContext } from "./debug/types.ts";
+import { deserializeGame, serializeGame } from "./game/save/index.ts";
+import type { RuntimeRandomState } from "./game/save/index.ts";
+import { downloadSaveFile, readSaveFile } from "./persistence/saveFiles.ts";
 
 const app = document.querySelector<HTMLDivElement>("#app") as HTMLDivElement;
 mountLayout(app);
@@ -41,81 +48,8 @@ if (desktop) {
 
 const sound = new SoundManager();
 const canvas = document.querySelector<HTMLCanvasElement>("#game-canvas") as HTMLCanvasElement;
+const fpsBadge = document.querySelector<HTMLElement>("#fps-badge") as HTMLElement;
 
-let draggedKind: UnitKind | null = null;
-let dragSite = -1;
-let dragSiteSince = 0;
-let lastAutoRecruit = 0;
-let autoRecruited = false;
-let dragGhost: HTMLElement | null = null;
-
-function resetDragState(): void {
-    dragGhost?.remove();
-    dragGhost = null;
-    draggedKind = null;
-    dragSite = -1;
-    dragSiteSince = 0;
-    lastAutoRecruit = 0;
-    autoRecruited = false;
-    canvas.classList.remove("unit-drop-target");
-    renderer?.setDropSite(null);
-}
-
-document.addEventListener("dragstart", (event) => {
-    const button = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-drag-kind]");
-    const kind = button ? Number(button.dataset.dragKind) : NaN;
-    draggedKind = kind === 0 || kind === 1 || kind === 2 ? kind : null;
-    if (draggedKind !== null && button) {
-        // Drag the unit card itself instead of the browser's generic ghost.
-        const ghost = button.cloneNode(true) as HTMLElement;
-        ghost.classList.add("unit-drag-ghost");
-        document.body.appendChild(ghost);
-        event.dataTransfer?.setDragImage(ghost, 24, 14);
-        dragGhost = ghost;
-    }
-    dragSite = -1;
-    dragSiteSince = 0;
-    lastAutoRecruit = 0;
-    autoRecruited = false;
-});
-document.addEventListener("dragend", resetDragState);
-
-canvas.addEventListener("dragover", (event) => {
-    if (!engine || !renderer || draggedKind === null) return;
-    event.preventDefault();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
-    canvas.classList.add("unit-drop-target");
-    const site = renderer.siteAtClient(event.clientX, event.clientY);
-    renderer.setDropSite(site);
-    const now = performance.now();
-    if (site !== dragSite) {
-        dragSite = site;
-        dragSiteSince = now;
-        lastAutoRecruit = 0;
-        return;
-    }
-    // Hold over one province for two seconds: keep raising regiments until release.
-    if (site >= 0 && now - dragSiteSince >= 2000 && now - lastAutoRecruit >= 450) {
-        lastAutoRecruit = now;
-        if (engine.recruitUnit(draggedKind, site)) autoRecruited = true;
-    }
-});
-canvas.addEventListener("dragleave", resetDragState);
-canvas.addEventListener("drop", (event) => {
-    event.preventDefault();
-    const kind = draggedKind;
-    const already = autoRecruited;
-    const site = renderer && kind !== null ? renderer.siteAtClient(event.clientX, event.clientY) : -1;
-    resetDragState();
-    if (!engine || kind === null || site < 0 || already) return;
-    if (engine.recruitUnit(kind, site)) {
-        sound.play("recruit");
-        ui?.toast(t("actions.economy.train.success"));
-    } else {
-        sound.play("error");
-        ui?.toast(t("actions.economy.train.fail"));
-    }
-});
 const startOverlay = document.querySelector<HTMLElement>("#start-overlay") as HTMLElement;
 const newgameOverlay = document.querySelector<HTMLElement>("#newgame-overlay") as HTMLElement;
 const seedInput = document.querySelector<HTMLInputElement>("#seed-input") as HTMLInputElement;
@@ -128,6 +62,7 @@ const cellsCustom = document.querySelector<HTMLElement>("#cells-custom") as HTML
 const nationPresetButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-nation-preset]")];
 const cellsPresetButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-cells-preset]")];
 const balanceButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-balance]")];
+const randomModeButtons = [...newgameOverlay.querySelectorAll<HTMLButtonElement>("[data-random-mode]")];
 const tendencySelect = document.querySelector<HTMLSelectElement>("#tendency-select") as HTMLSelectElement;
 const tendencyBlurb = document.querySelector<HTMLElement>("#tendency-blurb") as HTMLElement;
 const terrainInputs = [...newgameOverlay.querySelectorAll<HTMLInputElement>("[data-terrain]")];
@@ -139,7 +74,10 @@ const genBar = document.querySelector<HTMLElement>("#gen-bar") as HTMLElement;
 const genPercent = document.querySelector<HTMLElement>("#gen-percent") as HTMLElement;
 const pickerOverlay = document.querySelector<HTMLElement>("#nation-picker") as HTMLElement;
 const nationOptions = document.querySelector<HTMLElement>("#nation-options") as HTMLElement;
+const endOverlay = document.querySelector<HTMLElement>("#end-overlay") as HTMLElement;
 const guide = initGuide();
+const toastEl = document.querySelector<HTMLElement>("#toast") as HTMLElement;
+const saveFileInput = document.querySelector<HTMLInputElement>("#save-file-input") as HTMLInputElement;
 const debugEvents = new DebugEventLog();
 const debugJournal = new DebugJournal();
 
@@ -149,15 +87,17 @@ let ui: GameUI | null = null;
 let soundUnsub: (() => void) | null = null;
 let pendingState: GameState | null = null;
 let generationToken = 0;
+let toastTimer = 0;
 let terrainMode: "default" | "custom" = "default";
 let newGameFromStart = false;
 /** Preset choice; null means the custom slider below the presets is active. */
 let nationPreset: number | null = 6;
 let cellsPreset: number | null = 1500;
 let balanceNations = false;
+let randomMode: RandomMode = "seeded";
 let lastSettings: GameSettings = {
     seed: 0, mapSize: "standard", nationCount: 6, mapCells: 1500,
-    playerTendency: "balanced",
+    playerTendency: "balanced", randomMode: "seeded",
 };
 
 const debugContext: DebugContext = {
@@ -181,6 +121,41 @@ function randomSeed(): number {
     return Math.floor(Math.random() * 1_000_000);
 }
 
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+/** Toast fallback for import feedback before a game UI exists. */
+function showMessage(text: string): void {
+    if (ui) {
+        ui.toast(text);
+        return;
+    }
+    setGameText(toastEl, text, "plain");
+    toastEl.classList.add("show");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2200);
+}
+
+/** FPS is measured in the renderer but painted in the HUD at the minimap's corner. */
+function renderFpsBadge(fps: number | null): void {
+    fpsBadge.classList.toggle("hidden", fps === null);
+    if (fps === null) return;
+    fpsBadge.textContent = fps > 0 ? `${fps} FPS` : "-- FPS";
+    fpsBadge.dataset.level = fps === 0 ? "mid" : fps >= 55 ? "good" : fps >= 30 ? "mid" : "bad";
+    positionFpsBadge();
+}
+
+/** Keep the badge pinned inside the minimap's upper-right corner. */
+function positionFpsBadge(): void {
+    const atlas = renderer?.worldAtlasViewportRect();
+    if (!atlas || atlas.w <= 0 || atlas.h <= 0) return;
+    const width = fpsBadge.offsetWidth || 44;
+    fpsBadge.style.left = `${Math.round(Math.max(8, atlas.x + atlas.w - width - 4))}px`;
+    fpsBadge.style.top = `${Math.round(Math.max(8, atlas.y + 4))}px`;
+}
+window.addEventListener("resize", positionFpsBadge);
+
 function syncNewGameChoices(): void {
     for (const button of nationPresetButtons) {
         const preset = button.dataset.nationPreset ?? "";
@@ -203,6 +178,14 @@ function syncNewGameChoices(): void {
 function syncBalanceChoice(): void {
     for (const button of balanceButtons) {
         const active = (button.dataset.balance === "on") === balanceNations;
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+    }
+}
+
+function syncRandomModeChoice(): void {
+    for (const button of randomModeButtons) {
+        const active = button.dataset.randomMode === randomMode;
         button.classList.toggle("active", active);
         button.setAttribute("aria-pressed", String(active));
     }
@@ -244,11 +227,14 @@ function setTerrainMode(mode: "default" | "custom"): void {
 
 function openNewGame(fromStart: boolean): void {
     newGameFromStart = fromStart;
+    ui?.closeForNewGame();
+    endOverlay.classList.add("hidden");
     startOverlay.classList.add("hidden");
     newgameOverlay.classList.remove("hidden");
     if (!seedInput.value) seedInput.value = String(randomSeed());
     syncNewGameChoices();
     syncBalanceChoice();
+    syncRandomModeChoice();
     setTerrainMode(terrainMode);
 }
 
@@ -273,6 +259,7 @@ function readNewGameSettings(): GameSettings {
         mapCells: cells,
         terrain,
         balanceNations,
+        randomMode,
         playerTendency: AI_TENDENCY_IDS.includes(tendencyValue) ? tendencyValue : "balanced",
     };
 }
@@ -284,9 +271,29 @@ function soundContext(province: number | null, playerInvolved: boolean): SoundCo
     };
 }
 
-function handleCellClick(site: number): void {
+/** State-level combat reports use state ids; sounds need the centre province. */
+function stateCenterProvince(stateId: number): number | null {
+    if (stateId < 0) return null;
+    return engine?.state.states[stateId]?.center ?? null;
+}
+
+function handleCellClick(site: number, attackStateId?: number, armyId?: number): void {
     if (!engine || engine.state.winner !== null) return;
     const game = engine;
+
+    if (attackStateId !== undefined && ui) {
+        ui.openBattlefield(attackStateId);
+        return;
+    }
+
+    if (armyId !== undefined && ui) {
+        const army = game.state.armies.get(armyId);
+        if (army && army.nation === 0 && army.stateId >= 0) {
+            game.select(site);
+            ui.openAssignment(army.stateId);
+            return;
+        }
+    }
 
     if (ui?.briefing.isActive()) {
         if (site >= 0) ui.briefing.showSite(site);
@@ -309,21 +316,91 @@ function handleCellClick(site: number): void {
         return;
     }
 
-    game.select(site);
+    // An empty own state still needs a way to open the assignment dialog.
+    if (ui) {
+        const regionId = game.state.provinces[site]?.stateId ?? -1;
+        const region = regionId >= 0 ? game.state.states[regionId] : null;
+        if (region && (site === region.center || renderer?.mapMode === "state")
+            && renderer?.mapMode !== "resource"
+            && game.state.provinces[region.center].owner === 0
+            && armiesOfState(game.state, region.id).length === 0) {
+            game.select(site);
+            ui.openAssignment(region.id);
+            return;
+        }
+    }
+
+    let selectedSite = site;
+    if (renderer?.mapMode === "state") {
+        const regionId = game.state.provinces[site]?.stateId;
+        if (regionId !== undefined && regionId >= 0) selectedSite = game.state.states[regionId]?.center ?? site;
+    }
+    game.select(selectedSite);
     sound.play("select");
 }
 
-function startGame(state: GameState, options: { briefing?: boolean; nation?: number } = {}): void {
+/** Success toast: glyph + unit name for each moved kind, capped with a total. */
+function transferToast(outcome: TransferOutcome): string {
+    const labels = outcome.kinds.slice(0, 3)
+        .map(({ kind }) => `${UNIT_PROFILES[kind].glyph}${UNIT_PROFILES[kind].name}`)
+        .join(" ");
+    const more = outcome.total > 3
+        ? ` ${t("actions.economy.transfer.more", { count: outcome.total })}`
+        : "";
+    return t(outcome.reinforce ? "actions.economy.reinforce.success" : "actions.economy.transfer.success", {
+        units: labels + more,
+    });
+}
+
+/** Drop gesture: onto an own state transfers units, onto a hostile state opens a battle. */
+function handleArmyDrop(armyId: number, targetStateId: number): void {
+    if (!engine || engine.state.winner !== null) return;
+    const target = engine.state.states[targetStateId];
+    if (!target) return;
+
+    if (stateOwner(engine.state, targetStateId) === 0) {
+        const reinforcing = canReinforceLegion(engine.state, armyId, targetStateId);
+        const outcome = engine.transferLegion(armyId, targetStateId);
+        if (!outcome) {
+            sound.play("error");
+            ui?.toast(t(reinforcing ? "actions.economy.reinforce.fail" : "actions.economy.transfer.fail"));
+            return;
+        }
+        sound.play("select");
+        ui?.toast(transferToast(outcome));
+        return;
+    }
+
+    if (!canAttackWithArmy(engine.state, armyId, targetStateId)) {
+        sound.play("error");
+        ui?.toast(t("actions.economy.attack.fail"));
+        return;
+    }
+    const battleId = engine.attackState(targetStateId);
+    if (battleId === null) {
+        sound.play("error");
+        ui?.toast(t("actions.economy.attack.fail"));
+        return;
+    }
+    sound.play("attack");
+    ui?.toast(t("actions.economy.attack.success", { name: target.name }));
+    ui?.openBattlefield(targetStateId);
+}
+
+function startGame(state: GameState, options: { briefing?: boolean; nation?: number; rng?: RuntimeRandomState } = {}): void {
     lastSettings = state.settings;
     soundUnsub?.();
     renderer?.destroy();
     ui?.destroy();
+    endOverlay.classList.add("hidden");
 
-    engine = new GameEngine(state);
+    engine = options.rng ? GameEngine.restore(state, options.rng) : new GameEngine(state);
     debugEvents.attach(engine);
     debugJournal.clear();
-    renderer = new MapRenderer(canvas, engine, handleCellClick);
-    if (options.briefing) renderer.setMinimapVisible(false);
+    renderer = new MapRenderer(canvas, engine, handleCellClick, handleArmyDrop);
+    renderer.setFpsListener(renderFpsBadge);
+    // The world atlas stays visible in every phase, including the nation preview.
+    renderer.setWorldAtlasVisible(true);
     ui = new GameUI(engine, sound, {
         onNewGame: () => {
             pendingState = null;
@@ -333,7 +410,19 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
             openNewGame(false);
         },
         onRestart: () => beginCampaign({ ...lastSettings, seed: randomSeed() }),
+        onExportSave: () => exportCurrentSave(),
+        onImportSave: () => saveFileInput.click(),
         onHome: () => renderer?.centerOnCapital(),
+        onMainMenu: () => {
+            generationToken++;
+            pendingState = null;
+            ui?.closeForNewGame();
+            pickerOverlay.classList.add("hidden");
+            genOverlay.classList.add("hidden");
+            newgameOverlay.classList.add("hidden");
+            endOverlay.classList.add("hidden");
+            startOverlay.classList.remove("hidden");
+        },
         onMapMode: (mode) => renderer?.setMapMode(mode),
         onColorMode: (mode) => renderer?.setColorMode(mode),
         onDeepZoom: (value) => renderer?.setDeepZoom(value),
@@ -342,6 +431,7 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
         onShowFps: (on) => renderer?.setShowFps(on),
         getShowFps: () => renderer?.getShowFps() ?? false,
         onConstructionView: (kind) => renderer?.setConstructionView(kind),
+        onAssignmentHints: (on) => renderer?.setAssignmentHints(on),
         onClaimFocus: (stateId) => renderer?.setClaimFocus(stateId),
         onClaimsOverlay: (on) => renderer?.setClaimsOverlay(on),
         onCenterSite: (site) => renderer?.centerOnSite(site),
@@ -361,7 +451,7 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
         switch (event.type) {
             case "combat":
                 sound.play("attack", soundContext(
-                    event.province,
+                    stateCenterProvince(event.stateId),
                     event.attackerNation === 0 || event.defenderNation === 0,
                 ));
                 break;
@@ -372,9 +462,16 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
                 );
                 break;
             case "army-lost":
-                sound.play("annihilation", soundContext(event.province, event.nationId === 0));
+                sound.play("annihilation", soundContext(stateCenterProvince(event.stateId), event.nationId === 0));
                 break;
-            case "deploy":
+            case "deploy": {
+                const current = engine;
+                if (!current) break;
+                const army = current.state.armies.get(event.armyId);
+                const province = army ? stateCenterProvince(army.stateId) : null;
+                sound.play("recruit", soundContext(province, event.nationId === 0));
+                break;
+            }
             case "build":
                 sound.play("recruit", soundContext(event.province, event.nationId === 0));
                 break;
@@ -404,8 +501,28 @@ function startGame(state: GameState, options: { briefing?: boolean; nation?: num
         renderer.centerOnCapital();
     }
     startOverlay.classList.add("hidden");
+    newgameOverlay.classList.add("hidden");
     pickerOverlay.classList.add("hidden");
     genOverlay.classList.add("hidden");
+}
+
+function exportCurrentSave(): void {
+    const current = engine;
+    if (!current) return;
+    downloadSaveFile(serializeGame(current.state, current.snapshotRandom()));
+    showMessage(t("misc.main.save.exported"));
+}
+
+async function importSaveFile(file: File): Promise<void> {
+    try {
+        const loaded = deserializeGame(await readSaveFile(file));
+        generationToken++;
+        pendingState = null;
+        startGame(loaded.state, { rng: loaded.rng });
+        showMessage(t("misc.main.save.imported"));
+    } catch (error) {
+        showMessage(t("misc.main.save.failed", { message: errorMessage(error) }));
+    }
 }
 
 /** Skip every overlay: generate, remap the chosen nation to player 0, and play. */
@@ -423,6 +540,8 @@ function beginCampaign(settings: GameSettings): void {
     const token = ++generationToken;
     pendingState = null;
     renderUiView(nationOptions, { html: "" });
+    ui?.closeForNewGame();
+    endOverlay.classList.add("hidden");
     startOverlay.classList.add("hidden");
     newgameOverlay.classList.add("hidden");
     pickerOverlay.classList.add("hidden");
@@ -514,6 +633,12 @@ for (const button of balanceButtons) {
         syncBalanceChoice();
     });
 }
+for (const button of randomModeButtons) {
+    button.addEventListener("click", () => {
+        randomMode = button.dataset.randomMode === "native" ? "native" : "seeded";
+        syncRandomModeChoice();
+    });
+}
 for (const input of terrainInputs) input.addEventListener("input", syncTerrainOutputs);
 for (const button of terrainModeButtons) {
     button.addEventListener("click", () => setTerrainMode(button.dataset.terrainMode === "custom" ? "custom" : "default"));
@@ -547,23 +672,19 @@ nationOptions.addEventListener("click", (event) => {
     previewNation(Number(target.dataset.nation));
 });
 document.querySelector<HTMLButtonElement>("#btn-howto")?.addEventListener("click", () => guide.open());
+document.querySelector<HTMLButtonElement>("#btn-import-save")?.addEventListener("click", () => {
+    sound.unlock();
+    saveFileInput.click();
+});
+saveFileInput.addEventListener("change", () => {
+    const file = saveFileInput.files?.[0];
+    if (file) void importSaveFile(file);
+    saveFileInput.value = "";
+});
 document.querySelector<HTMLButtonElement>("#btn-help")?.addEventListener("click", () => {
     sound.unlock();
     guide.open();
 });
-
-const languageSelect = document.querySelector<HTMLSelectElement>("#language-select");
-if (languageSelect) {
-    languageSelect.value = getLocale();
-    languageSelect.addEventListener("change", () => {
-        const locale = languageSelect.value;
-        if (!isLocale(locale)) return;
-        setLocale(locale);
-        persistLocale(locale);
-        document.documentElement.lang = locale;
-        window.location.reload();
-    });
-}
 
 document.querySelector<HTMLButtonElement>("#zoom-in")?.addEventListener("click", () => renderer?.zoomBy(1.3));
 document.querySelector<HTMLButtonElement>("#zoom-out")?.addEventListener("click", () => renderer?.zoomBy(1 / 1.3));

@@ -1,8 +1,7 @@
-import { periodicDistance } from "../terrain/voronoi/index.ts";
 import type { VoronoiGraph } from "../terrain/voronoi/index.ts";
 import type { BiomeMap } from "../terrain/biome.ts";
-import { periodicNoise2D } from "../terrain/noise.ts";
-import type { LCGRandom } from "../../utils/LCGRandom.ts";
+import { surfaceDistance, surfaceNoiseAt } from "../terrain/surface.ts";
+import type { RandomSource } from "../../common/random/types.ts";
 import type { Province, StateRegion } from "../types/entities.ts";
 import type { GameSettings } from "../../types/settings.ts";
 import { makeCity } from "./cities.ts";
@@ -11,11 +10,9 @@ import type { NameGenerator } from "./names.ts";
 
 function cultureAt(graph: VoronoiGraph, site: number, seed: number): number {
     const scale = 260;
-    const periodX = Math.max(1, Math.round(graph.domain.width / scale));
-    const periodY = Math.max(1, Math.round(graph.domain.height / scale));
     const point = graph.sites[site];
-    const a = periodicNoise2D(point.x / scale, point.y / scale, periodX, periodY, seed);
-    const b = periodicNoise2D(point.x / scale + 37.2, point.y / scale + 11.7, periodX, periodY, seed ^ 0x5bd1);
+    const a = surfaceNoiseAt(point, graph.domain, scale, seed);
+    const b = surfaceNoiseAt(point, graph.domain, scale, seed ^ 0x5bd1, 37.2, 11.7);
     return (a > 0 ? 0 : 1) + (b > 0 ? 0 : 2);
 }
 
@@ -24,7 +21,7 @@ function pickStateCenters(
     sites: readonly number[],
     value: readonly number[],
     count: number,
-    rand: LCGRandom,
+    rand: RandomSource,
 ): number[] {
     let best = sites[0];
     for (const site of sites) if (value[site] > value[best]) best = site;
@@ -37,7 +34,7 @@ function pickStateCenters(
             if (centers.includes(site)) continue;
             let minDist = Infinity;
             for (const center of centers) {
-                const distance = periodicDistance(graph.sites[site], graph.sites[center], graph.domain);
+                const distance = surfaceDistance(graph.sites[site], graph.sites[center], graph.domain);
                 if (distance < minDist) minDist = distance;
             }
             const score = minDist * (1 + value[site] * 0.12) * (0.9 + rand.nextFloat() * 0.2);
@@ -56,7 +53,7 @@ function growStates(
     graph: VoronoiGraph,
     terrain: BiomeMap,
     centers: readonly number[],
-    rand: LCGRandom,
+    rand: RandomSource,
 ): Int32Array {
     const owner = new Int32Array(graph.sites.length).fill(-1);
     interface Frontier { site: number; cost: number }
@@ -108,7 +105,7 @@ export function generateStates(
     terrain: BiomeMap,
     provinces: Province[],
     components: readonly number[][],
-    rand: LCGRandom,
+    rand: RandomSource,
     names: NameGenerator,
     settings: GameSettings,
 ): StateRegion[] {
@@ -145,6 +142,8 @@ export function generateStates(
                 factories: 0,
                 prodFactories: 0,
                 infrastructure: 1,
+                garrison: 0,
+                garrisonMax: 0,
             });
             for (const site of members) provinces[site].stateId = id;
         }

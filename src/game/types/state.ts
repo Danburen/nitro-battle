@@ -10,7 +10,9 @@ import type { SupplyMap } from "./economy.ts";
 import type { Nation, Province, StateRegion } from "./entities.ts";
 import type { GameStats, LogEntry } from "./log.ts";
 import type { Army } from "./organization.ts";
+import type { StateBattle } from "./battle.ts";
 import type { TradeAgreement } from "./trade.ts";
+import type { UnitOrder } from "./unitOrders.ts";
 
 export interface GameState {
     readonly settings: GameSettings;
@@ -20,9 +22,11 @@ export interface GameState {
     readonly states: StateRegion[];
     readonly nations: Nation[];
     readonly armies: Map<number, Army>;
-    /** province site -> army id stationed there, or null. One army per province. */
-    readonly armyAt: (number | null)[];
+    /** Active state-level battles; resolved once per day. */
+    readonly battles: StateBattle[];
     readonly construction: ConstructionOrder[];
+    /** Queued deploy / assign / transfer orders, resolved at the next day break. */
+    readonly unitOrders: UnitOrder[];
     supply: SupplyMap | null;
     supplyDirty: boolean;
     day: number;
@@ -53,7 +57,9 @@ export interface GameState {
     /** null while playing; nation id of winner, or -1 when the player lost. */
     winner: number | null;
     nextArmyId: number;
+    nextBattleId: number;
     nextRegimentId: number;
     nextConstructionId: number;
+    nextUnitOrderId: number;
     readonly stats: GameStats;
 }

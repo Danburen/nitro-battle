@@ -1,4 +1,4 @@
-import { LCGRandom } from "../../../utils/LCGRandom.ts";
+import { LCGRandom } from "../../../common/random/LCGRandom.ts";
 import type { AITendencyId, AITendencyProfile } from "../types.ts";
 import { balanced } from "./balanced.ts";
 import { cooperative } from "./cooperative.ts";

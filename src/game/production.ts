@@ -113,14 +113,21 @@ export function processConstruction(core: GameCore): void {
         const province = state.provinces[order.site];
         const region = state.states[province.stateId];
         switch (order.kind) {
-            case "factory": region.factories++; break;
+            case "factory":
+                province.buildings.push("factory");
+                region.factories++;
+                break;
+            case "farm":
+                province.buildings.push("farm");
+                break;
             case "infrastructure":
                 region.infrastructure++;
                 state.supplyDirty = true;
                 break;
-            case "farm": case "admin": region.buildings.push(order.kind); break;
-            case "supply": province.buildings.push(order.kind); state.supplyDirty = true; break;
-            case "fort": province.buildings.push(order.kind); refreshGarrisonCapacity(state, province); break;
+            case "admin": case "fort":
+                region.buildings.push(order.kind);
+                refreshGarrisonCapacity(state, region);
+                break;
         }
     }
     // Notify only after the entire completion batch is committed.

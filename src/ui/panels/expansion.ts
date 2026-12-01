@@ -3,11 +3,11 @@ import type { GameState } from "../../game/types/state.ts";
 import { claimCostOf, canCancelStateClaim, hasStateClaim } from "../../game/diplomacy.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import type { StateRegion } from "../../game/types/entities.ts";
-import { escapeGameText, game, html } from "../text.ts";
-import { tooltipAttrs } from "../tooltip.ts";
+import { escapeGameText, game, html } from "../../common/text/text.ts";
+import { tooltipAttrs } from "../../common/dom/tooltip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
-import { gameHtml, scopedTexts, trustedParts } from "../view.ts";
+import { gameHtml, scopedTexts, trustedParts } from "../../common/dom/view.ts";
 import { t } from "../../i18n/index.ts";
 
 export interface ExpansionHooks {
@@ -195,7 +195,7 @@ export function expansionView(ctx: ExpansionViewContext): PanelView {
     const mine = state.claims.filter((claim) => claim.nation === 0);
     const status = managing
         ? text.statusManage(stagedAdds.size, stagedCancels.size)
-        : gameHtml(game`${text.statusClaims(mine.length)} · [[politics:${Math.floor(player.politicalPower)}]]`);
+        : gameHtml(game`${text.statusClaims(mine.length)}，[[politics:${Math.floor(player.politicalPower)}]]`);
     const ended = state.winner !== null ? html`<p class="diplo-requirement">${text.ended}</p>` : "";
     const manageButton = html`<button class="btn ${managing ? "btn-outline" : "btn-primary"}" data-action="${managing ? "claim-manage-exit" : "claim-manage"}" data-exp-focus="manage">${managing ? text.manageExit : text.manageEnter}</button>`;
     const focused = focusedState !== null && state.states[focusedState]

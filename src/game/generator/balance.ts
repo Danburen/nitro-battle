@@ -41,10 +41,15 @@ function clamp01(value: number): number {
 }
 
 /** Spread farms and infrastructure levels over the largest states first, cycling when needed. */
-function applyCompensation(regions: readonly StateRegion[], farms: number, infrastructure: number): void {
+function applyCompensation(state: GameState, regions: readonly StateRegion[], farms: number, infrastructure: number): void {
     const targets = [...regions].sort((a, b) => b.provinces.length - a.provinces.length || a.id - b.id);
     if (targets.length === 0) return;
-    for (let i = 0; i < farms; i++) targets[i % targets.length].buildings.push("farm");
+    for (let i = 0; i < farms; i++) {
+        const region = targets[i % targets.length];
+        const free = region.provinces.find((site) => !state.provinces[site].buildings.some(
+            (kind) => kind === "farm" || kind === "factory"));
+        if (free !== undefined) state.provinces[free].buildings.push("farm");
+    }
     for (let i = 0; i < infrastructure; i++) {
         const region = targets[i % targets.length];
         region.infrastructure = Math.min(INFRASTRUCTURE_MAX, region.infrastructure + 1);
@@ -52,18 +57,19 @@ function applyCompensation(regions: readonly StateRegion[], farms: number, infra
 }
 
 /**
- * Every starting nation needs at least one raw mine so the first production
- * chain cannot deadlock on a seed that scattered no deposits into its territory.
- * This is unconditional (unlike `balanceNations`) and never consumes RNG.
+ * Every starting nation needs at least one raw mine and one food province so
+ * the first production chain cannot deadlock on a seed that scattered no
+ * deposits into its territory. This is unconditional (unlike
+ * `balanceNations`) and never consumes RNG.
  */
 export function ensureStartingResourceDeposits(state: GameState): void {
     for (const nation of state.nations) {
         if (!nation.alive) continue;
         const owned = state.provinces.filter((province) => province.owner === nation.id);
-        if (owned.some((province) => province.deposits.raw > 0)) continue;
         const capital = state.provinces[nation.capital];
         const target = capital && capital.owner === nation.id ? capital : owned[0];
-        if (target) target.deposits.raw = 1;
+        if (target && !owned.some((province) => province.deposits.raw > 0)) target.deposits.raw = 1;
+        if (target && !owned.some((province) => province.deposits.food > 0)) target.deposits.food = 1;
     }
 }
 
@@ -89,7 +95,7 @@ export function compensateStartingNations(state: GameState): NationCompensation[
         const bonusFarms = Math.min(MAX_BONUS_FARMS, Math.round(need * MAX_BONUS_FARMS));
         const bonusInfrastructure = Math.min(MAX_BONUS_INFRASTRUCTURE, Math.round(need * MAX_BONUS_INFRASTRUCTURE));
         if (bonusFarms > 0 || bonusInfrastructure > 0) {
-            applyCompensation(regions[index], bonusFarms, bonusInfrastructure);
+            applyCompensation(state, regions[index], bonusFarms, bonusInfrastructure);
         }
         return {
             nationId: nation.id,

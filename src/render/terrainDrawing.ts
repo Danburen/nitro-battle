@@ -119,8 +119,8 @@ export function fillWrappedPolygon(
  * With `adjustToShortest` the endpoint is folded to the nearest periodic copy
  * of `b`. Pass `false` when `b` already is the exact lifted endpoint (e.g. a
  * Delaunay edge that legitimately leaves the fundamental domain): folding that
- * edge would replace it with a different torus geodesic that crosses other
- * edges.
+ * edge would replace it with a different seam-crossing geodesic that crosses
+ * other edges.
  */
 export function drawWrappedLine(
     ctx: CanvasRenderingContext2D,

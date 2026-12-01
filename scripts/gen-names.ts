@@ -4,7 +4,7 @@
  * Prints sample names per culture/terrain, or writes a JSON pool with --out.
  */
 import { writeFileSync } from "node:fs";
-import { LCGRandom } from "../src/utils/LCGRandom.ts";
+import { LCGRandom } from "../src/common/random/LCGRandom.ts";
 import { t } from "../src/i18n/index.ts";
 import { CULTURES, NameGenerator, TERRAIN_CLASSES } from "../src/game/generator/names.ts";
 import type { TerrainClass } from "../src/game/generator/names.ts";

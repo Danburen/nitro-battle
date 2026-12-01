@@ -7,17 +7,18 @@ import { applyPlayerTendency, setPlayerNation } from "../game/player.ts";
 import { endTurn } from "../game/turn.ts";
 import type { EngineEvent } from "../game/types/events.ts";
 import type { GameState } from "../game/types/state.ts";
+import { UnitKind } from "../game/types/unit.ts";
 import { daysUntilVictory, scoreOf, victoryStandings, VICTORY_DAY_LIMIT } from "../game/victory.ts";
 import { statsView } from "../ui/panels/stats.ts";
 import { lineState } from "./fixture.ts";
 
 function addArmy(state: GameState, id: number, nation: number, site: number, count: number): void {
+    // Legions are state-level now: they are stationed in the state containing the site.
     state.armies.set(id, {
-        id, nation, name: `A${id}`, province: site,
-        regiments: Array.from({ length: count }, (_, i) => ({ id: id * 100 + i, kind: 0, hp: 10 })),
+        id, nation, name: `A${id}`, stateId: state.provinces[site].stateId,
+        regiments: Array.from({ length: count }, (_, i) => ({ id: id * 100 + i, kind: UnitKind.INFANTRY, hp: 10 })),
         org: 80,
     });
-    state.armyAt[site] = id;
 }
 
 test("score counts provinces, factories, regiments and infrastructure coverage", () => {

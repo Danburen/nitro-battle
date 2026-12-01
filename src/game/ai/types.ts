@@ -1,3 +1,4 @@
+import type { SerializedRandomState } from "../../common/random/types.ts";
 import type { GameState } from "../types/state.ts";
 import type { ProvinceBuildingKind, StateBuildingKind } from "../types/building.ts";
 import type { UnitKind } from "../types/unit.ts";
@@ -10,10 +11,13 @@ import type { UnitKind } from "../types/unit.ts";
 export interface AIController {
     readonly nationId: number;
     takeTurn(state: GameState): AIAction[];
+    snapshotRandom(): SerializedRandomState;
+    restoreRandom(state: SerializedRandomState): void;
 }
 
 export type AIAction =
-    | { kind: "train"; province: number | null; unitKind: UnitKind }
+    | { kind: "train"; unitKind: UnitKind }
+    | { kind: "attack"; stateId: number }
     | { kind: "build"; stateId: number; buildingKind: StateBuildingKind }
     | { kind: "provinceBuild"; site: number; buildingKind: ProvinceBuildingKind }
     | { kind: "factoryProduction"; prod: number };

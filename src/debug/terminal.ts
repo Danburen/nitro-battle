@@ -1,5 +1,5 @@
-import { html, setGameText } from "../ui/text.ts";
-import { renderUiView } from "../ui/view.ts";
+import { html, setGameText } from "../common/text/text.ts";
+import { renderUiView } from "../common/dom/view.ts";
 import type { DebugBridge } from "./types.ts";
 
 const LOG_CAP = 300;
@@ -11,7 +11,7 @@ export function mountTerminal(bridge: DebugBridge, open = false): () => void {
     root.className = open ? "" : "hidden";
     renderUiView(root, {
         html: html`
-            <div class="debug-term-head"><b>调试终端</b><span>\` 开关 · ↑↓ 历史 · Esc 收起</span></div>
+            <div class="debug-term-head"><b>调试终端</b><span>\` 开关，↑↓ 历史，Esc 收起</span></div>
             <div class="debug-term-log" aria-live="polite"></div>
             <form class="debug-term-form" autocomplete="off">
                 <span aria-hidden="true">›</span>
@@ -76,7 +76,7 @@ export function mountTerminal(bridge: DebugBridge, open = false): () => void {
     };
     document.addEventListener("keydown", handleGlobalKey);
 
-    print("调试终端已就绪 · 输入 help 查看命令", "ok");
+    print("调试终端已就绪，输入 help 查看命令", "ok");
     if (open) input.focus();
     return () => {
         document.removeEventListener("keydown", handleGlobalKey);

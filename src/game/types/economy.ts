@@ -55,6 +55,8 @@ export const RESOURCE_CAPS: Readonly<Record<ResourceKind, number>> = {
 
 /** A deposit level contributes this much base output per day before modifiers. */
 export const DEPOSIT_YIELD_PER_LEVEL = 1.5;
+/** Food deposits are shallower than mines; this keeps average output near the old baseline. */
+export const FOOD_DEPOSIT_YIELD_PER_LEVEL = 0.9;
 export const RESOURCE_DEPOSIT_MAX_LEVEL = 3;
 /** Separate curve from factory output: 60% at level 0, +10% per infrastructure level. */
 export const RESOURCE_INFRASTRUCTURE_BASE = 0.6;
@@ -69,32 +71,65 @@ export interface DepositRoll {
 
 export interface DepositBiomeRule {
     readonly raw: DepositRoll;
+    readonly food: DepositRoll;
 }
 
 const NO_DEPOSIT: DepositRoll = { chance: 0, levelWeights: [0, 0, 0] };
 
-/** Terrain-weighted deposit chances and richness; water never yields minerals. */
+/**
+ * Terrain-weighted deposit chances and richness. Raw and food roll on
+ * independent streams, so one province may hold both, either, or neither.
+ * Water never yields either resource.
+ */
 export const DEPOSIT_BIOME_RULES: Readonly<Record<Biome, DepositBiomeRule>> = {
-    [Biome.OCEAN]: { raw: NO_DEPOSIT },
-    [Biome.LAKE]: { raw: NO_DEPOSIT },
-    [Biome.BEACH]: { raw: { chance: 0.08, levelWeights: [8, 2, 0] } },
-    [Biome.BARE]: { raw: { chance: 0.24, levelWeights: [5, 4, 1] } },
-    [Biome.ICE]: { raw: { chance: 0.06, levelWeights: [9, 1, 0] } },
-    [Biome.TUNDRA]: { raw: { chance: 0.14, levelWeights: [6, 3, 1] } },
-    [Biome.MOUNTAINS]: { raw: { chance: 0.46, levelWeights: [3, 5, 2] } },
-    [Biome.HILLS]: { raw: { chance: 0.40, levelWeights: [4, 4, 2] } },
-    [Biome.FOREST]: { raw: { chance: 0.12, levelWeights: [7, 3, 0] } },
-    [Biome.DESERT]: { raw: { chance: 0.22, levelWeights: [5, 4, 1] } },
-    [Biome.PLAINS]: { raw: { chance: 0.10, levelWeights: [8, 2, 0] } },
-    [Biome.MARSH]: { raw: { chance: 0.08, levelWeights: [8, 2, 0] } },
+    [Biome.OCEAN]: { raw: NO_DEPOSIT, food: NO_DEPOSIT },
+    [Biome.LAKE]: { raw: NO_DEPOSIT, food: NO_DEPOSIT },
+    [Biome.BEACH]: {
+        raw: { chance: 0.08, levelWeights: [8, 2, 0] },
+        food: { chance: 0.05, levelWeights: [9, 1, 0] },
+    },
+    [Biome.BARE]: {
+        raw: { chance: 0.24, levelWeights: [5, 4, 1] },
+        food: { chance: 0.015, levelWeights: [9, 1, 0] },
+    },
+    [Biome.ICE]: {
+        raw: { chance: 0.06, levelWeights: [9, 1, 0] },
+        food: NO_DEPOSIT,
+    },
+    [Biome.TUNDRA]: {
+        raw: { chance: 0.14, levelWeights: [6, 3, 1] },
+        food: { chance: 0.04, levelWeights: [9, 1, 0] },
+    },
+    [Biome.MOUNTAINS]: {
+        raw: { chance: 0.46, levelWeights: [3, 5, 2] },
+        food: { chance: 0.025, levelWeights: [9, 1, 0] },
+    },
+    [Biome.HILLS]: {
+        raw: { chance: 0.40, levelWeights: [4, 4, 2] },
+        food: { chance: 0.11, levelWeights: [7, 2, 1] },
+    },
+    [Biome.FOREST]: {
+        raw: { chance: 0.12, levelWeights: [7, 3, 0] },
+        food: { chance: 0.16, levelWeights: [7, 2, 1] },
+    },
+    [Biome.DESERT]: {
+        raw: { chance: 0.22, levelWeights: [5, 4, 1] },
+        food: { chance: 0.01, levelWeights: [9, 1, 0] },
+    },
+    [Biome.PLAINS]: {
+        raw: { chance: 0.10, levelWeights: [8, 2, 0] },
+        food: { chance: 0.32, levelWeights: [4, 4, 2] },
+    },
+    [Biome.MARSH]: {
+        raw: { chance: 0.08, levelWeights: [8, 2, 0] },
+        food: { chance: 0.14, levelWeights: [7, 2, 1] },
+    },
 };
 
 /** Management-chain consumption and growth tuning. */
 /** Raw units consumed per day by each production factory. */
 export const RAW_PER_PROD_FACTORY = 0.4;
-/** Food produced per day per owned province and per farm (before infrastructure / occupation). */
-export const FOOD_PER_PROVINCE = 0.5;
-/** One farm feeds about as many people as a whole province of farmland. */
+/** One farm feeds about as much as a rich food province. */
 export const FOOD_PER_FARM = 0.5;
 /** Food consumed per day per owned population point; regiments eat their unit profile upkeep. */
 export const FOOD_PER_POPULATION = 0.15;
@@ -122,10 +157,6 @@ export const OCCUPATION_FACTOR_MIN = 0.25;
 
 export const SUPPLY_RANGE_CAPITAL = 14;
 export const SUPPLY_RANGE_CITY = 10;
-export const SUPPLY_RANGE_CENTER = 8;
-export const SUPPLY_ORG_MIN_FACTOR = 0.5;
-/** Additive percentage points at an active supply center, on top of distance coverage. */
-export const SUPPLY_CENTER_BONUS = 0.10;
 /** Additive percentage points per infrastructure level; capped with the rest of supply. */
 export const SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL = 0.025;
 

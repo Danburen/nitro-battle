@@ -3,9 +3,9 @@ import { DEFENSE_PACT_COOLDOWN, DEFENSE_PACT_COST } from "./game/defensePact.ts"
 import { VICTORY_DAY_LIMIT } from "./game/victory.ts";
 import { DAYS_PER_SEASON } from "./game/types/world.ts";
 import { t } from "./i18n/index.ts";
-import { html, setGameHtml } from "./ui/text.ts";
-import type { SafeHtml } from "./ui/text.ts";
-import { resolveTexts, trustedParts } from "./ui/view.ts";
+import { html, setGameHtml } from "./common/text/text.ts";
+import type { SafeHtml } from "./common/text/text.ts";
+import { resolveTexts, trustedParts } from "./common/dom/view.ts";
 
 export interface GuideHandle {
     open(): void;
@@ -30,7 +30,7 @@ function guideSections(): readonly GuideSection[] {
             items: [
                 { title: t("guide.step.mapSelection.title"), body: t("guide.step.mapSelection.body") },
                 { title: t("guide.step.recruit.title"), body: t("guide.step.recruit.body") },
-                { title: t("guide.step.stance.title"), body: t("guide.step.stance.body") },
+                { title: t("guide.step.assignment.title"), body: t("guide.step.assignment.body") },
                 { title: t("guide.step.turn.title"), body: t("guide.step.turn.body") },
                 { title: t("guide.step.shortcuts.title"), body: t("guide.step.shortcuts.body") },
             ],
@@ -43,7 +43,7 @@ function guideSections(): readonly GuideSection[] {
                 { title: t("guide.step.troops.title"), body: t("guide.step.troops.body") },
                 { title: t("guide.step.clash.title"), body: t("guide.step.clash.body") },
                 { title: t("guide.step.garrison.title"), body: t("guide.step.garrison.body") },
-                { title: t("guide.step.supply.title"), body: t("guide.step.supply.body") },
+                { title: t("guide.step.battle.title"), body: t("guide.step.battle.body") },
             ],
         },
         {

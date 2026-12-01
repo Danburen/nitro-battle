@@ -1,12 +1,14 @@
 import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
-import { checkVictory, transferControl } from "./conquest.ts";
+import { checkVictory, transferControl, transferState } from "./conquest.ts";
 import { advanceDiplomacy, dropOffers, isAtWar, setWar } from "./diplomacy.ts";
 import { hasMilitaryAccess } from "./access.ts";
 import { refreshGarrisonCapacity } from "./battle.ts";
 import { clampResources, resourceRates } from "./economy.ts";
-import { periodicDistance } from "./terrain/voronoi/index.ts";
-import { MAX_HP, REGIMENT_CAP, UNIT_PROFILES } from "./types/unit.ts";
+import { armiesOfState } from "./armies.ts";
+import { stateOwner } from "./rules.ts";
+import { RESERVE_STATE } from "./types/organization.ts";
+import { MAX_HP, UNIT_PROFILES } from "./types/unit.ts";
 import type { GameState } from "./types/state.ts";
 import type { War } from "./types/diplomacy.ts";
 
@@ -22,7 +24,7 @@ function capitulated(state: GameState, nation: number, opponent: number): boolea
 export function warGoalProgress(state: GameState, war: War): { held: number; total: number; canEnforce: boolean } {
     const sites = war.goal === "annex"
         ? state.provinces.filter((province) => province.legalOwner === war.defender).map((province) => province.site)
-        : war.targetSites;
+        : war.stateId === null ? [] : [state.states[war.stateId].center];
     const held = sites.filter((site) => state.provinces[site].legalOwner === war.defender &&
         state.provinces[site].owner === war.aggressor).length;
     return {
@@ -94,42 +96,30 @@ function relocateCapitals(state: GameState): void {
 function repatriateArmies(core: GameCore): void {
     const state = core.state;
     const displaced = [...state.armies.values()].filter((army) => {
-        const controller = state.provinces[army.province].owner;
+        if (army.stateId < 0 || army.boundState !== undefined) return false;
+        const controller = stateOwner(state, army.stateId);
         return controller !== army.nation && !isAtWar(state, army.nation, controller) &&
             !hasMilitaryAccess(state, army.nation, controller);
     });
-    // Release all departing counters before choosing destinations, including mutual exchanges.
-    for (const army of displaced) if (state.armyAt[army.province] === army.id) state.armyAt[army.province] = null;
     for (const army of displaced) {
-        const destinations = state.provinces.filter((province) => province.owner === army.nation &&
-            state.terrain.passable[province.site]);
-        destinations.sort((a, b) => periodicDistance(state.graph.sites[a.site], state.graph.sites[army.province], state.graph.domain) -
-            periodicDistance(state.graph.sites[b.site], state.graph.sites[army.province], state.graph.domain) || a.site - b.site);
-        const empty = destinations.find((province) => state.armyAt[province.site] === null);
-        if (empty) {
-            core.placeArmy(army, empty.site);
+        const destinations = state.states
+            .filter((region) => stateOwner(state, region.id) === army.nation)
+            .sort((a, b) => armiesOfState(state, a.id).length - armiesOfState(state, b.id).length || a.id - b.id);
+        const destination = destinations[0];
+        if (destination) {
+            core.stationArmy(army, destination.id);
             core.log(t("game.settlement.withdraw", {
-                nation: core.nationChip(army.nation), army: army.name, province: empty.name,
+                nation: core.nationChip(army.nation), army: army.name, province: destination.name,
             }), "diplo", army.nation);
-            continue;
+        } else {
+            const manpower = army.regiments.reduce((sum, regiment) =>
+                sum + UNIT_PROFILES[regiment.kind].manpowerCost * regiment.hp / MAX_HP, 0);
+            state.nations[army.nation].manpower += manpower;
+            core.stationArmy(army, RESERVE_STATE);
+            core.log(t("game.settlement.demobilized", {
+                nation: core.nationChip(army.nation), army: army.name,
+            }), "diplo", army.nation);
         }
-        for (const province of destinations) {
-            const targetId = state.armyAt[province.site];
-            const target = targetId === null ? undefined : state.armies.get(targetId);
-            if (!target || target.id === army.id || target.nation !== army.nation) continue;
-            const regiments = army.regiments.splice(0, Math.max(0, REGIMENT_CAP - target.regiments.length));
-            if (!regiments.length) continue;
-            target.org = Math.round((target.org * target.regiments.length + army.org * regiments.length) /
-                (target.regiments.length + regiments.length));
-            target.regiments.push(...regiments);
-        }
-        const manpower = army.regiments.reduce((sum, regiment) =>
-            sum + UNIT_PROFILES[regiment.kind].manpowerCost * regiment.hp / MAX_HP, 0);
-        state.nations[army.nation].manpower += manpower;
-        core.log(t("game.settlement.demobilized", {
-            nation: core.nationChip(army.nation), army: army.name,
-        }), "diplo", army.nation);
-        core.removeArmy(army, false);
     }
     for (const nation of state.nations) if (nation.alive) clampResources(nation, resourceRates(state, nation.id));
 }
@@ -139,8 +129,8 @@ function finishTreaty(core: GameCore, originalOwners: number[], originalCapitals
     retireLandlessNations(core);
     relocateCapitals(state);
     repatriateArmies(core);
+    for (const region of state.states) refreshGarrisonCapacity(state, region);
     for (const province of state.provinces) {
-        refreshGarrisonCapacity(state, province);
         if (province.owner !== originalOwners[province.site] || province.isCapital !== originalCapitals[province.site]) {
             core.emit({ type: "capture", province: province.site, nationId: province.owner, eliminated: null });
         }
@@ -177,8 +167,12 @@ export function enforceWarGoal(core: GameCore, nation: number, target: number): 
     const capitals = state.provinces.map((province) => province.isCapital);
     const sites = war.goal === "annex"
         ? state.provinces.filter((province) => province.legalOwner === target).map((province) => province.site)
-        : war.targetSites;
+        : war.stateId === null ? [] : [state.states[war.stateId].center];
     endPairWar(core, nation, target);
+    if (war.goal === "conquest" && war.stateId !== null) {
+        for (const site of state.states[war.stateId].provinces) state.provinces[site].legalOwner = nation;
+        transferState(core, war.stateId, nation, target);
+    }
     for (const site of sites) {
         const province = state.provinces[site];
         if (province.legalOwner !== target) continue;

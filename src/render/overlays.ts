@@ -1,5 +1,6 @@
 import type { Vec2 } from "../game/terrain/voronoi/index.ts";
 import { drawWrappedLine, fillWrappedPolygon } from "./terrainDrawing.ts";
+import { addWrappedPolygonPath } from "./geometry.ts";
 import type { GameState } from "../game/types/state.ts";
 import { nationDisplayColor } from "../game/access.ts";
 import { stateBoundary } from "./geometry.ts";
@@ -78,6 +79,61 @@ export function drawClaimLand(ctx: CanvasRenderingContext2D, state: GameState): 
     }
 }
 
+/** Solid player tint on the homeland so it reads apart from claimable land. */
+export function drawClaimCoreLand(
+    ctx: CanvasRenderingContext2D,
+    state: GameState,
+    coreIds: readonly number[],
+): void {
+    if (coreIds.length === 0) return;
+    const { graph, terrain } = state;
+    const { width, height } = graph.domain;
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    ctx.fillStyle = nationDisplayColor(state, 0);
+    for (const stateId of coreIds) {
+        for (const site of state.states[stateId]?.provinces ?? []) {
+            const cell = graph.cells[site];
+            if (terrain.passable[site] && cell?.bounded) fillWrappedPolygon(ctx, cell.polygon, graph, width, height);
+        }
+    }
+    ctx.restore();
+}
+
+/**
+ * Red diagonal hatch over each state that currently has an active battle.
+ *
+ * Only the contested state itself is marked; other states of the warring
+ * nations stay clean. A fill keeps the borders themselves neutral.
+ */
+export function drawWarStripes(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const { graph, terrain, states } = state;
+    if (state.battles.length === 0) return;
+    const { width, height } = graph.domain;
+    const contested = new Set(state.battles.map((battle) => battle.stateId));
+    ctx.save();
+    ctx.strokeStyle = "rgba(248, 81, 73, 0.5)";
+    ctx.lineWidth = 2.4;
+    for (const stateId of contested) {
+        const region = states[stateId];
+        if (!region) continue;
+        const sites = region.provinces.filter((site) => terrain.passable[site] && graph.cells[site]?.bounded);
+        if (sites.length === 0) continue;
+        ctx.save();
+        ctx.beginPath();
+        for (const site of sites) addWrappedPolygonPath(ctx, graph.cells[site].polygon, width, height);
+        ctx.clip();
+        ctx.beginPath();
+        for (let x = -height; x < width; x += 12) {
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x + height, height);
+        }
+        ctx.stroke();
+        ctx.restore();
+    }
+    ctx.restore();
+}
+
 /** Dashed highlight on the state currently selected in claims management. */
 export function drawClaimFocus(
     ctx: CanvasRenderingContext2D,
@@ -107,11 +163,12 @@ export function drawClaimablePulse(
     now: number,
     cache: readonly number[],
     reduceMotion: boolean,
+    fill = false,
 ): void {
     for (const stateId of cache) {
         const region = state.states[stateId];
         if (!region) continue;
-        drawPulseRegion(ctx, state, now, region.provinces, stateBoundary(stateId, state), "#f0b429", stateId * 1.7, reduceMotion, false);
+        drawPulseRegion(ctx, state, now, region.provinces, stateBoundary(stateId, state), "#f0b429", stateId * 1.7, reduceMotion, fill);
     }
 }
 

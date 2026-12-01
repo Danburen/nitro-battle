@@ -39,7 +39,7 @@ export function scoreOf(state: GameState, nationId: number): VictoryScore {
 
     let regiments = 0;
     for (const army of state.armies.values()) {
-        if (army.nation === nationId) regiments += army.regiments.length;
+        if (army.nation === nationId && army.boundState === undefined) regiments += army.regiments.length;
     }
 
     const coverage = controlledStates > 0

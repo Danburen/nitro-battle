@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GameEngine } from "../game/engine.ts";
-import { claimProvince } from "../game/conquest.ts";
+import { transferControl, transferState } from "../game/conquest.ts";
 import { factoryTotals } from "../game/economy.ts";
 import { generateWorld } from "../game/generator/index.ts";
 import { makeCity } from "../game/generator/cities.ts";
+import { stateOwner } from "../game/rules.ts";
 import { assignStateTerritories } from "../game/generator/nations.ts";
 import { MAX_HP } from "../game/types/unit.ts";
 import { NEUTRAL } from "../game/types/world.ts";
@@ -45,9 +46,12 @@ function checkOpening(state: GameState): void {
             assert.equal(provinces[site].owner, provinces[region.center].owner, `mixed state ${region.id}`);
         }
         const capital = provinces[region.center].isCapital;
-        assert.equal(region.factories, Math.min(region.provinces.length, capital ? 2 : 1));
+        const factories = region.provinces.filter((site) => provinces[site].buildings.includes("factory")).length;
+        assert.equal(factories, region.provinces.length > 1 ? 1 : 0);
+        assert.equal(region.factories, factories);
         assert.equal(region.infrastructure, 1);
-        assert.deepEqual(region.buildings, capital ? ["farm", "admin"] : ["farm"]);
+        assert.deepEqual(region.buildings, capital ? ["admin"] : []);
+        assert.ok(region.garrison > 0 && region.garrison === region.garrisonMax);
     }
     const mainland = new Set<number>([nations[0].capital]);
     const open = [nations[0].capital];
@@ -69,8 +73,10 @@ function checkOpening(state: GameState): void {
         assert.equal(province.coreNation, province.owner);
         assert.equal(province.legalOwner, province.owner);
         assert.equal(province.occupation, 100);
-        assert.equal(province.garrison, province.garrisonMax);
-        assert.deepEqual(province.buildings, []);
+        assert.ok(province.buildings.every((kind) => kind === "farm" || kind === "factory"));
+        assert.ok(province.buildings.filter((kind) => kind === "farm").length <= 1);
+        assert.ok(province.buildings.filter((kind) => kind === "factory").length <= 1);
+        assert.ok(province.buildings.length <= 2);
     }
     // Mode A: every land component belongs to nations; overseas components stay whole.
     const components: number[][] = [];
@@ -113,11 +119,14 @@ function checkOpening(state: GameState): void {
         assert.equal(totals.idle, Math.max(1, Math.ceil(totals.total / 3)));
         const armies = [...state.armies.values()].filter((army) => army.nation === nation.id);
         const cities = owned.filter((site) => provinces[site].isCity && !provinces[site].isCapital);
-        assert.equal(armies.length, 1 + Math.min(cities.length, 2));
-        assert.deepEqual(armies[0].regiments.map((regiment) => regiment.kind), [0, 0, 0, 1]);
+        // Every raised unit is its own deployable entity, including the capital garrison.
+        assert.equal(armies.length, 4 + Math.min(cities.length, 2) * 2);
+        assert.equal(new Set(armies.map((army) => army.name)).size, armies.length);
+        assert.deepEqual(armies.slice(0, 4).map((army) => army.regiments[0].kind), [0, 0, 0, 1]);
         for (const army of armies) {
-            assert.equal(state.armyAt[army.province], army.id);
-            assert.equal(provinces[army.province].owner, nation.id);
+            assert.equal(army.regiments.length, 1);
+            assert.ok(army.stateId >= 0);
+            assert.equal(stateOwner(state, army.stateId), nation.id);
             assert.equal(army.org, START_ORG);
             assert.ok(army.regiments.every((regiment) => regiment.hp === MAX_HP));
         }
@@ -187,13 +196,13 @@ test("nation strength balance compensates small starts and leaves great powers a
     const perNation = (state: typeof base, value: (region: typeof state.states[number], nationId: number) => number): number[] =>
         state.nations.map((nation) => state.states.reduce((sum, region) =>
             sum + (state.provinces[region.center].owner === nation.id ? value(region, nation.id) : 0), 0));
-    const farmCount = (region: typeof base.states[number]): number =>
-        region.buildings.filter((building) => building === "farm").length;
+    const farmCount = (state: typeof base, region: typeof base.states[number]): number =>
+        region.provinces.reduce((sum, site) => sum + state.provinces[site].buildings.filter((kind) => kind === "farm").length, 0);
     const sizes = base.nations.map((nation) =>
         base.provinces.filter((province) => province.owner === nation.id).length);
-    const baseFarms = perNation(base, farmCount);
+    const baseFarms = perNation(base, (region) => farmCount(base, region));
     const baseInfrastructure = perNation(base, (region) => region.infrastructure);
-    const extraFarms = perNation(balanced, farmCount).map((value, index) => value - baseFarms[index]);
+    const extraFarms = perNation(balanced, (region) => farmCount(balanced, region)).map((value, index) => value - baseFarms[index]);
     const extraInfrastructure = perNation(balanced, (region) => region.infrastructure)
         .map((value, index) => value - baseInfrastructure[index]);
 
@@ -219,18 +228,15 @@ test("same settings reproduce the entire opening", () => {
 });
 
 test("capital promotion adds only the difference from an existing city", () => {
-    const province = { isCity: false, isCapital: false, income: 5, defense: 1 } as Province;
+    const province = { isCity: false, isCapital: false, income: 5 } as Province;
     makeCity(province, false);
     assert.equal(province.income, 13);
-    assert.equal(province.defense, 1.25);
     makeCity(province, true);
     assert.equal(province.income, 17);
-    assert.ok(Math.abs(province.defense - 1.4) < 1e-10);
     makeCity(province, true);
     makeCity(province, false);
     assert.equal(province.income, 17);
-    assert.ok(Math.abs(province.defense - 1.4) < 1e-10);
-    const direct = { isCity: false, isCapital: false, income: 5, defense: 1 } as Province;
+    const direct = { isCity: false, isCapital: false, income: 5 } as Province;
     makeCity(direct, true);
     assert.deepEqual(direct, province);
 });
@@ -239,6 +245,7 @@ function regions(weights: number[]): StateRegion[] {
     return weights.map((weight, id) => ({
         id, center: id, provinces: Array.from({ length: weight }, (_, site) => site), name: `S${id}`,
         culture: 0, buildings: [], factories: 0, prodFactories: 0, infrastructure: 1,
+        garrison: 0, garrisonMax: 0,
     }));
 }
 
@@ -278,17 +285,17 @@ test("wartime capture of outlying provinces and state centers never transfers ot
     assert.ok(region);
     const outlying = region.provinces.find((site) => site !== region.center)!;
     const initialOwners = state.provinces.map((province) => province.owner);
-    claimProvince(engine, outlying, 0, 1);
+    transferControl(engine, outlying, 0);
     assert.equal(state.provinces[outlying].owner, 0);
     assert.equal(state.provinces[region.center].owner, 1);
     for (const province of state.provinces) {
         if (province.site !== outlying) assert.equal(province.owner, initialOwners[province.site]);
     }
-    claimProvince(engine, region.center, 0, 1);
+    assert.ok(transferState(engine, region.id, 0, 1));
     assert.equal(state.provinces[region.center].owner, 0);
     for (const site of region.provinces) {
         assert.equal(state.provinces[site].legalOwner, 1);
-        assert.equal(state.provinces[site].owner, site === outlying || site === region.center ? 0 : 1);
+        assert.equal(state.provinces[site].owner, 0);
     }
     assert.equal(state.nations[1].alive, true);
     for (const province of state.provinces) {

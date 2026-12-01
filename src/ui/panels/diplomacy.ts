@@ -15,15 +15,15 @@ import { requestCooldownDays } from "../../game/requests.ts";
 import { tradePartners, tradeResourceKinds } from "../../game/trade.ts";
 import type { DiplomaticAction, DiplomaticActionKind, DiplomaticRequestKind } from "../../game/types/diplomacy.ts";
 import type { GameState } from "../../game/types/state.ts";
-import { escapeGameText, game, html, iconMaskStyle, setGameHtml } from "../text.ts";
-import { tooltipAttrs } from "../tooltip.ts";
+import { escapeGameText, game, html, iconMaskStyle, setGameHtml } from "../../common/text/text.ts";
+import { tooltipAttrs } from "../../common/dom/tooltip.ts";
 import { decisionTooltipAttrs } from "../decision-tip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { nationOverviewBody, nationStats } from "../nation-info.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
 import { proposalCooldownTip, resourceNames } from "../trade.ts";
-import { gameHtml, scopedTexts, trustedParts } from "../view.ts";
+import { gameHtml, scopedTexts, trustedParts } from "../../common/dom/view.ts";
 import { t } from "../../i18n/index.ts";
 
 function diplomacyTexts() {
@@ -248,7 +248,7 @@ function projectsHtml(state: GameState, nationId: number, text: DiplomacyTexts):
             : preparing ? text.projectTipPreparing : text.projectTipReady;
         const tip = text.projectTip(actionLabel(state, action, text), status, cancelHint);
         const chipParts = trustedParts({ tip: tooltipAttrs(escapeGameText(short), tip) });
-        return html`<span class="diplo-project-chip${ready ? " ready" : ""}${expired ? " expired" : ""}" ${chipParts.tip}>${short} · ${time}</span>`;
+        return html`<span class="diplo-project-chip${ready ? " ready" : ""}${expired ? " expired" : ""}" ${chipParts.tip}>${short}，${time}</span>`;
     }).join("");
     const parts = trustedParts({ chips });
     return html`<div class="diplo-projects">${parts.chips}</div>`;
@@ -694,7 +694,7 @@ export class DiplomacyPanel {
             });
             return html`<label class="diplo-menu-row">
                 <input type="checkbox" data-role="cancel" data-id="${action.id}" ${rowParts.checked} ${rowParts.disabled} />
-                <span class="diplo-menu-main"><b>${label}</b><span>${time} · ${refundNote}</span></span>
+                <span class="diplo-menu-main"><b>${label}</b><span>${time}，${refundNote}</span></span>
             </label>`;
         }).join("");
 

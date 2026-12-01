@@ -2,13 +2,13 @@ import type { GameEngine } from "../../game/engine.ts";
 import type { GameState } from "../../game/types/state.ts";
 import { canBuild, canBuildProvince, constructionPlan, factoryTotals, provinceBuildingCapacity, stateBuildingCapacity } from "../../game/economy.ts";
 import { BUILDING_PROFILES, PROVINCE_BUILDING_KINDS, STATE_BUILDING_KINDS } from "../../game/types/building.ts";
-import type { BuildingKind, ConstructionOrder } from "../../game/types/building.ts";
+import type { BuildingKind, ConstructionOrder, ProvinceBuildingKind, StateBuildingKind } from "../../game/types/building.ts";
 import { t } from "../../i18n/index.ts";
-import { escapeGameText, game, html, iconMaskStyle, setGameText } from "../text.ts";
-import { tooltipAttrs } from "../tooltip.ts";
+import { escapeGameText, game, html, iconMaskStyle, setGameText } from "../../common/text/text.ts";
+import { tooltipAttrs } from "../../common/dom/tooltip.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
-import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../view.ts";
+import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../../common/dom/view.ts";
 
 type FactoryTotals = ReturnType<typeof factoryTotals>;
 type Capacity = { readonly built: number; readonly pending: number; readonly used: number; readonly limit: number } | null;
@@ -59,7 +59,6 @@ function constructionTexts() {
         buildSelect: (name: string) => t("panels.construction.build.select", { name }),
         effects: (kind: BuildingKind, desc: string): string => {
             if (kind === "infrastructure") return t("panels.construction.effects.infrastructure");
-            if (kind === "supply") return t("panels.construction.effects.supply", { desc });
             return desc;
         },
         estimate: (enabled: boolean, capacity: Capacity, eta: number | null): string => {
@@ -99,14 +98,16 @@ function buildButton(state: GameState, kind: BuildingKind, selected: number | nu
     const province = selected === null ? undefined : state.provinces[selected];
     const region = province ? state.states[province.stateId] : undefined;
     const profile = BUILDING_PROFILES[kind];
-    const local = kind === "supply" || kind === "fort";
+    const local = profile.scope === "province";
+    const provinceKind = local ? kind as ProvinceBuildingKind : null;
+    const stateKind = local ? null : kind as StateBuildingKind;
     const area = text.area(local);
     const site = local ? province?.site : region?.center;
     const capacity: Capacity = local
-        ? province ? provinceBuildingCapacity(state, province, kind) : null
-        : region ? stateBuildingCapacity(state, region, kind) : null;
-    const enabled = local ? site !== undefined && canBuildProvince(state, 0, site, kind)
-        : !!region && canBuild(state, 0, region.id, kind);
+        ? province && provinceKind ? provinceBuildingCapacity(state, province, provinceKind) : null
+        : region && stateKind ? stateBuildingCapacity(state, region, stateKind) : null;
+    const enabled = local ? site !== undefined && provinceKind !== null && canBuildProvince(state, 0, site, provinceKind)
+        : !!region && stateKind !== null && canBuild(state, 0, region.id, stateKind);
     const virtual: ConstructionOrder | null = enabled && site !== undefined
         ? { id: -1, nation: 0, site, kind, remainingPoints: profile.constructionPoints, paidFunds: profile.costFunds, paidIndustry: profile.costIndustry }
         : null;
@@ -167,7 +168,7 @@ function orderHtml(state: GameState, order: ConstructionOrder, index: number, co
     return html`<div class="construction-order" role="listitem" draggable="${!finished}" data-order-id="${order.id}" ${parts.tip}>
         <div class="queue-line"><span class="queue-grip" aria-hidden="true">⠿</span><span class="queue-kind">${parts.kindIcon}</span><button class="queue-place" data-action="construction-jump" data-site="${order.site}" data-mode="${profile.scope}" data-focus-key="jump-${order.id}"><b>${profile.name}</b><span>${place}</span></button><div class="queue-factories" role="img" aria-label="${text.factoriesLabel(allocation.factories)}"><span class="factory-cell-bar" aria-hidden="true">${parts.cells}</span>${parts.factoryIcon}</div></div>
         <div class="queue-progress" role="progressbar" aria-label="${text.progressLabel(profile.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(progress)}"><i style="width:${progress}%"></i></div>
-        <div class="queue-footer"><span>${view.rate} · ${parts.eta}</span><div class="queue-actions"><button data-queue-move="up" data-order="${order.id}" data-focus-key="up-${order.id}" aria-label="${text.moveUp(profile.name)}" ${parts.upDisabled}>↑</button><button data-queue-move="down" data-order="${order.id}" data-focus-key="down-${order.id}" aria-label="${text.moveDown(profile.name)}" ${parts.downDisabled}>↓</button><button data-action="build-cancel" data-order="${order.id}" aria-label="${text.cancel(profile.name, place)}" ${parts.cancelDisabled}>×</button></div></div>
+        <div class="queue-footer"><span>${view.rate}，${parts.eta}</span><div class="queue-actions"><button data-queue-move="up" data-order="${order.id}" data-focus-key="up-${order.id}" aria-label="${text.moveUp(profile.name)}" ${parts.upDisabled}>↑</button><button data-queue-move="down" data-order="${order.id}" data-focus-key="down-${order.id}" aria-label="${text.moveDown(profile.name)}" ${parts.downDisabled}>↓</button><button data-action="build-cancel" data-order="${order.id}" aria-label="${text.cancel(profile.name, place)}" ${parts.cancelDisabled}>×</button></div></div>
     </div>`;
 }
 

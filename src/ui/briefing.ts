@@ -3,9 +3,9 @@ import { NEUTRAL } from "../game/types/world.ts";
 import type { Nation } from "../game/types/entities.ts";
 import type { GameState } from "../game/types/state.ts";
 import { t } from "../i18n/index.ts";
-import { html } from "./text.ts";
-import { renderUiView, scopedTexts, trustedParts } from "./view.ts";
-import type { UiView } from "./view.ts";
+import { html } from "../common/text/text.ts";
+import { renderUiView, scopedTexts, trustedParts } from "../common/dom/view.ts";
+import type { UiView } from "../common/dom/view.ts";
 import { NationPanel } from "./panels/nation.ts";
 import { nationFlagHtmlFor } from "./flags.ts";
 

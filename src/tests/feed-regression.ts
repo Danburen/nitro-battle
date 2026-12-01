@@ -54,7 +54,7 @@ test("state flips are stars while ordinary captures group by nation and day", ()
     assert.deepEqual(days[0].captures.map((item) => item.text), [provinceA.text, provinceB.text]);
 });
 
-test("expanded feed renders regiment losses and remaining organization from a battle report", () => {
+test("expanded feed renders attacker and defender losses from a battle report", () => {
     const log = [
         entry(9, "A 国 攻占 都城", {
             kind: "capture", nation: 3, site: 11, province: "都城", stateName: "T",
@@ -67,8 +67,9 @@ test("expanded feed renders regiment losses and remaining organization from a ba
         openKeys: new Set(["cap:9:3"]),
     });
     assert.match(view.html, /class="feed-battle-detail"/);
-    assert.match(view.html, /攻损 9（团 -2，组织 65）/);
-    assert.match(view.html, /守损 30（团 -4，组织 20）/);
+    assert.match(view.html, /攻损 9，守损 30/);
+    assert.ok(!view.html.includes("团 -"));
+    assert.ok(!view.html.includes("组织"));
 });
 
 test("global events are pinned, deduplicated and separated from the day stream", () => {

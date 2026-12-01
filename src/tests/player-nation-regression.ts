@@ -37,7 +37,7 @@ test("promoting a generated nation rewrites every nation-indexed structure", () 
         id: 1, nation: chosen, target: 0, kind: "annex", stateId: null,
         startedDay: 1, readyDay: 9, expiresDay: 25,
     });
-    state.wars.push({ aggressor: chosen, defender: 0, goal: "annex", stateId: null, targetSites: [], startedDay: 1 });
+    state.wars.push({ aggressor: chosen, defender: 0, goal: "annex", stateId: null, startedDay: 1 });
 
     assert.equal(setPlayerNation(state, chosen), true);
     assert.equal(state.nations[0].id, 0);

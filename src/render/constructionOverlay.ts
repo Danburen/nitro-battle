@@ -1,5 +1,6 @@
 import { provinceBuildingCapacity, stateBuildingCapacity } from "../game/economy.ts";
-import type { BuildingKind } from "../game/types/building.ts";
+import { BUILDING_PROFILES } from "../game/types/building.ts";
+import type { BuildingKind, ProvinceBuildingKind, StateBuildingKind } from "../game/types/building.ts";
 import type { GameState } from "../game/types/state.ts";
 
 export const PROVINCE_CAPACITY_MIN_ZOOM = 1.6;
@@ -45,11 +46,11 @@ export interface ConstructionOverlay {
 export function buildConstructionOverlay(state: GameState, kind: BuildingKind): ConstructionOverlay {
     const { provinces, terrain } = state;
     const areas: ConstructionAreaOverlay[] = [];
-    const scope = kind === "supply" || kind === "fort" ? "province" : "state";
-    if (kind === "supply" || kind === "fort") {
+    const scope = BUILDING_PROFILES[kind].scope;
+    if (scope === "province") {
         for (const province of provinces) {
             if (province.owner !== 0 || !terrain.passable[province.site]) continue;
-            const capacity = provinceBuildingCapacity(state, province, kind);
+            const capacity = provinceBuildingCapacity(state, province, kind as ProvinceBuildingKind);
             areas.push({
                 id: province.site,
                 center: province.site,
@@ -62,7 +63,7 @@ export function buildConstructionOverlay(state: GameState, kind: BuildingKind): 
     } else {
         for (const region of state.states) {
             if (provinces[region.center].owner !== 0 || !terrain.passable[region.center]) continue;
-            const capacity = stateBuildingCapacity(state, region, kind);
+            const capacity = stateBuildingCapacity(state, region, kind as StateBuildingKind);
             areas.push({
                 id: region.id,
                 center: region.center,

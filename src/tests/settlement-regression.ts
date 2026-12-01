@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GameEngine } from "../game/engine.ts";
-import { claimProvince } from "../game/conquest.ts";
+import { transferControl, transferState } from "../game/conquest.ts";
 import { setWar, isAtWar, canClaimState, claimableStateIds } from "../game/diplomacy.ts";
 import { enforceWarGoal, resolveWarOutcomes, settlePeace, warGoalProgress } from "../game/settlement.ts";
 import { spawnArmy } from "../game/armies.ts";
-import { resourceRates } from "../game/economy.ts";
+import { stateOwner } from "../game/rules.ts";
 import { NEUTRAL } from "../game/types/world.ts";
 import { REGIMENT_CAP, UnitKind } from "../game/types/unit.ts";
 import type { War } from "../game/types/diplomacy.ts";
@@ -24,32 +24,34 @@ function war(engine: GameEngine, goal: "conquest" | "annex" = "conquest", stateI
     const state = engine.state;
     setWar(state, 0, 1, true);
     const value: War = { aggressor: 0, defender: 1, goal, stateId: goal === "annex" ? null : stateId,
-        targetSites: state.provinces.filter((province) => province.legalOwner === 1 &&
-            (goal === "annex" || province.stateId === stateId)).map((province) => province.site), startedDay: state.day };
+        startedDay: state.day };
     state.wars.push(value);
     return value;
 }
 
+/** Change a single province's controller without flipping the rest of its state. */
 function occupy(engine: GameEngine, sites: number[], nation = 0): void {
-    for (const site of sites) claimProvince(engine, site, nation, engine.state.provinces[site].owner);
+    for (const site of sites) transferControl(engine, site, nation);
 }
 
-test("capturing a capital or state center changes one controller, never legal ownership or survival", () => {
+test("capturing a state flips all its provinces but never legal ownership or survival", () => {
     const engine = fixture();
     war(engine);
-    occupy(engine, [3]);
-    assert.deepEqual(engine.state.provinces.slice(3, 6).map((p) => [p.owner, p.legalOwner]), [[0, 1], [1, 1], [1, 1]]);
+    assert.ok(transferState(engine, 1, 0, 1));
+    assert.deepEqual(engine.state.provinces.slice(3, 6).map((p) => [p.owner, p.legalOwner]), [[0, 1], [0, 1], [0, 1]]);
     assert.equal(engine.state.nations[1].alive, true);
     assert.equal(engine.state.winner, null);
     assert.equal(engine.state.stats.captures, 1);
 });
 
-test("conquest transfers only the declared state, returns extra occupations and relocates a ceded capital", () => {
+test("conquest enforces the declared state, restores surrounding occupations and relocates the ceded capital", () => {
     const engine = fixture();
     const objective = war(engine);
-    occupy(engine, [3, 4, 5, 6]);
+    assert.ok(transferState(engine, 1, 0, 1));
+    // Extra occupations outside the declared state are given back on the treaty.
+    occupy(engine, [6]);
     occupy(engine, [1], 1);
-    assert.deepEqual(warGoalProgress(engine.state, objective), { held: 3, total: 3, canEnforce: true });
+    assert.deepEqual(warGoalProgress(engine.state, objective), { held: 1, total: 1, canEnforce: true });
     assert.equal(engine.enforceWarGoal(1), true);
     for (const site of [3, 4, 5]) {
         const p = engine.state.provinces[site];
@@ -70,66 +72,67 @@ test("conquest transfers only the declared state, returns extra occupations and 
     assert.equal(engine.enforceWarGoal(1), false);
 });
 
-test("an incomplete claim war cannot demand territory and cannot annex other states", () => {
+test("an incomplete claim war cannot demand territory when the state center is still held", () => {
     const engine = fixture();
     const objective = war(engine);
-    occupy(engine, [3, 4, 6, 7, 8]);
-    assert.equal(warGoalProgress(engine.state, objective).canEnforce, false);
+    occupy(engine, [4, 5, 6, 7, 8]);
+    assert.deepEqual(warGoalProgress(engine.state, objective), { held: 0, total: 1, canEnforce: false });
     assert.equal(enforceWarGoal(engine, 0, 1), false);
     assert.equal(enforceWarGoal(engine, 1, 0), false);
     assert.ok(engine.state.provinces.slice(3, 9).every((province) => province.legalOwner === 1));
 });
 
-test("white peace restores legal borders and keeps stationing troops in their province", () => {
+test("white peace restores legal borders and withdraws legions into their own states", () => {
     const engine = fixture();
     const state = engine.state;
     war(engine);
     occupy(engine, [3, 4]);
     occupy(engine, [1], 1);
-    const player = spawnArmy(state, 0, 4, [UnitKind.INFANTRY], 80);
-    const enemy = spawnArmy(state, 1, 1, [UnitKind.INFANTRY], 80);
+    const player = spawnArmy(state, 0, [UnitKind.INFANTRY], 80, 1);
+    const enemy = spawnArmy(state, 1, [UnitKind.INFANTRY], 80, 0);
     state.peaceOffers.push(1);
     settlePeace(engine, 0, 1);
     assert.ok(state.provinces.every((province) => province.owner === province.legalOwner));
     assert.equal(state.peaceOffers.length, 0);
-    assert.equal(state.provinces[player.province].owner, 0);
-    assert.equal(state.provinces[enemy.province].owner, 1);
-    assert.equal(state.armyAt[player.province], player.id);
-    assert.equal(state.armyAt[enemy.province], enemy.id);
+    assert.ok(state.armies.has(player.id) && state.armies.has(enemy.id));
+    assert.equal(stateOwner(state, player.stateId), 0);
+    assert.equal(stateOwner(state, enemy.stateId), 1);
 });
 
 test("white peace preserves a third nation's occupation and war", () => {
     const engine = fixture([0, 1, 1, NEUTRAL, 2]);
+    // A defender's province under third-party control is not a 0/1 pair, so the treaty leaves it alone.
+    engine.state.provinces[12].legalOwner = 1;
     war(engine);
     setWar(engine.state, 1, 2, true);
     occupy(engine, [3]);
-    occupy(engine, [7], 2);
+    occupy(engine, [12], 2);
     settlePeace(engine, 0, 1);
     assert.equal(engine.state.provinces[3].owner, 1);
-    assert.equal(engine.state.provinces[7].owner, 2);
-    assert.equal(engine.state.provinces[7].legalOwner, 1);
+    assert.equal(engine.state.provinces[12].owner, 2);
+    assert.equal(engine.state.provinces[12].legalOwner, 1);
     assert.equal(isAtWar(engine.state, 1, 2), true);
 });
 
-test("a mixed claimed state transfers only the target country's declared legal territory", () => {
+test("whole-state transfer flips control of every province but preserves legal ownership", () => {
     const engine = fixture([0, 1, 1, NEUTRAL, 2]);
     engine.state.provinces[5].owner = 2;
     engine.state.provinces[5].legalOwner = 2;
     war(engine);
-    occupy(engine, [3, 4]);
-    assert.equal(engine.enforceWarGoal(1), true);
-    assert.equal(engine.state.provinces[5].owner, 2);
-    assert.equal(engine.state.provinces[5].legalOwner, 2);
-    assert.equal(isAtWar(engine.state, 0, 2), false);
+    assert.ok(transferState(engine, 1, 0, 1));
+    assert.deepEqual(engine.state.provinces.slice(3, 6).map((p) => p.owner), [0, 0, 0]);
+    assert.deepEqual(engine.state.provinces.slice(3, 6).map((p) => p.legalOwner), [1, 1, 2]);
+    assert.equal(engine.state.nations[2].alive, true);
+    assert.equal(engine.state.truce[0][1] > engine.state.day, false);
 });
 
-test("a target transferred to a third party cannot be taken using an old war objective", () => {
+test("a state center transferred to a third party cannot be taken using an old war objective", () => {
     const engine = fixture([0, 1, 1, NEUTRAL, 2]);
     war(engine);
     occupy(engine, [3, 4, 5]);
-    engine.state.provinces[5].legalOwner = 2;
+    engine.state.provinces[3].legalOwner = 2;
     assert.equal(engine.enforceWarGoal(1), false);
-    assert.equal(engine.state.provinces[5].legalOwner, 2);
+    assert.equal(engine.state.provinces[3].legalOwner, 2);
 });
 
 test("annexation needs more than a captured capital and yields all formal land without converting cores", () => {
@@ -141,7 +144,7 @@ test("annexation needs more than a captured capital and yields all formal land w
     assert.equal(warGoalProgress(engine.state, objective).canEnforce, false);
     occupy(engine, [4, 5, 6]);
     assert.equal(warGoalProgress(engine.state, objective).canEnforce, true);
-    const enemy = spawnArmy(engine.state, 1, 8, [UnitKind.INFANTRY], 80);
+    const enemy = spawnArmy(engine.state, 1, [UnitKind.INFANTRY], 80, 2);
     engine.state.diplomaticActions.push({ id: engine.state.nextDiplomaticActionId++, nation: 1,
         target: 0, kind: "conquest", stateId: 0, startedDay: 1, readyDay: 3, expiresDay: 15 });
     resolveWarOutcomes(engine);
@@ -153,14 +156,18 @@ test("annexation needs more than a captured capital and yields all formal land w
     assert.equal(engine.state.winner, 0);
 });
 
-test("annexation cannot distribute territories still occupied by a third country", () => {
+test("third-country territory does not block annexation and is left untouched", () => {
     const engine = fixture([0, 1, 1, NEUTRAL, 2]);
     const objective = war(engine, "annex");
     occupy(engine, [3, 4, 5, 6]);
-    occupy(engine, [7], 2);
-    assert.equal(warGoalProgress(engine.state, objective).canEnforce, false);
-    assert.equal(engine.enforceWarGoal(1), false);
-    assert.equal(engine.state.nations[1].alive, true);
+    occupy(engine, [12], 2);
+    assert.deepEqual(warGoalProgress(engine.state, objective), { held: 4, total: 6, canEnforce: true });
+    assert.equal(engine.enforceWarGoal(1), true);
+    assert.ok(engine.state.provinces.slice(3, 9).every((p) => p.owner === 0 && p.legalOwner === 0));
+    assert.equal(engine.state.provinces[12].owner, 2);
+    assert.equal(engine.state.provinces[12].legalOwner, 2);
+    assert.equal(engine.state.nations[2].alive, true);
+    assert.equal(engine.state.nations[1].alive, false);
 });
 
 test("a defending victory restores borders without granting an unprepared annexation", () => {
@@ -174,32 +181,30 @@ test("a defending victory restores borders without granting an unprepared annexa
     assert.equal(engine.state.winner, null);
 });
 
-test("repatriation releases both sides' slots before relocating mutual occupations", () => {
+test("repatriation withdraws both sides' legions from occupied states", () => {
     const engine = fixture();
     war(engine);
     occupy(engine, [3, 4, 5]);
     occupy(engine, [0, 1, 2], 1);
-    const ours = spawnArmy(engine.state, 0, 3, [UnitKind.INFANTRY], 80);
-    const theirs = spawnArmy(engine.state, 1, 0, [UnitKind.INFANTRY], 80);
+    const ours = spawnArmy(engine.state, 0, [UnitKind.INFANTRY], 80, 1);
+    const theirs = spawnArmy(engine.state, 1, [UnitKind.INFANTRY], 80, 0);
     settlePeace(engine, 0, 1);
     assert.ok(engine.state.armies.has(ours.id) && engine.state.armies.has(theirs.id));
-    assert.equal(engine.state.provinces[ours.province].owner, 0);
-    assert.equal(engine.state.provinces[theirs.province].owner, 1);
-    assert.equal(engine.state.armyAt[ours.province], ours.id);
-    assert.equal(engine.state.armyAt[theirs.province], theirs.id);
+    assert.equal(stateOwner(engine.state, ours.stateId), 0);
+    assert.equal(stateOwner(engine.state, theirs.stateId), 1);
 });
 
-test("overflow repatriation never exceeds regiment capacity and refunds surviving manpower", () => {
+test("repatriation keeps legions within regiment capacity in their owner's states", () => {
     const engine = fixture();
     war(engine);
     occupy(engine, [3]);
-    for (const site of [0, 1, 2]) spawnArmy(engine.state, 0, site, Array(REGIMENT_CAP).fill(UnitKind.INFANTRY), 80);
-    const displaced = spawnArmy(engine.state, 0, 3, [UnitKind.INFANTRY], 80);
-    displaced.regiments[0].hp = 5;
+    for (const stateId of [0, 0, 0]) {
+        spawnArmy(engine.state, 0, Array(REGIMENT_CAP).fill(UnitKind.INFANTRY), 80, stateId);
+    }
+    const displaced = spawnArmy(engine.state, 0, [UnitKind.INFANTRY], 80, 1);
     settlePeace(engine, 0, 1);
-    assert.equal(engine.state.armies.has(displaced.id), false);
-    assert.equal(engine.state.nations[0].manpower,
-        Math.min(50, resourceRates(engine.state, 0).manpowerCap));
+    assert.ok(engine.state.armies.has(displaced.id));
+    assert.equal(stateOwner(engine.state, displaced.stateId), 0);
     assert.ok([...engine.state.armies.values()].every((army) => army.regiments.length <= REGIMENT_CAP));
 });
 
@@ -213,4 +218,3 @@ test("the neutral sentinel is never at war or claimable", () => {
     assert.equal(state.provinces[3].owner, NEUTRAL);
     assert.equal(state.provinces[3].legalOwner, NEUTRAL);
 });
-

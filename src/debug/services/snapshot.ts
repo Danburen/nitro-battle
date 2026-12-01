@@ -40,7 +40,7 @@ export function snapshotState(state: GameState): Record<string, unknown> {
             id: army.id,
             nation: army.nation,
             name: army.name,
-            province: army.province,
+            stateId: army.stateId,
             org: army.org,
             regiments: army.regiments.length,
         })),

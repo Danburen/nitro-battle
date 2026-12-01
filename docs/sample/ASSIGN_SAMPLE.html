@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HOI4 风格 · 军团指派界面 (独立卡片)</title>
+  <style>
+    /* 基础重置与复古字体 */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111;
+      font-family: 'Georgia', 'Times New Roman', serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+      color: #d1d5db;
+    }
+
+    /* 主面板 */
+    .hoi4-panel {
+      width: 860px;
+      background: #2a2e31;
+      border: 3px solid #5a6169;
+      border-radius: 4px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.9), inset 0 0 20px rgba(0,0,0,0.5);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* 顶部战术底图 */
+    .tactical-map-bg {
+      height: 90px;
+      background: url('https://images.unsplash.com/photo-1579895567058-4c96bf14df0b?auto=format&fit=crop&q=80&w=860&h=90') center/cover;
+      border-bottom: 2px solid #1a1c1e;
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      box-shadow: inset 0 -20px 30px rgba(0,0,0,0.8);
+    }
+    .map-overlay {
+      position: absolute;
+      top:0; left:0; right:0; bottom:0;
+      background: linear-gradient(to bottom, rgba(42,46,49,0.2), rgba(42,46,49,1));
+      z-index: 1;
+    }
+    .panel-title {
+      position: relative;
+      z-index: 2;
+      background: rgba(20,22,24,0.85);
+      padding: 6px 24px;
+      border: 1px solid #5a6169;
+      border-radius: 3px;
+      font-size: 1.1rem;
+      font-weight: bold;
+      color: #e5e7eb;
+      letter-spacing: 2px;
+      text-shadow: 1px 1px 2px #000;
+      margin-top: 15px;
+    }
+    .panel-title span { color: #d97706; }
+
+    /* 核心数据区 */
+    .data-body {
+      display: flex;
+      background: #2a2e31;
+      border-bottom: 2px solid #1a1c1e;
+      min-height: 460px;
+    }
+
+    /* 左右分栏 */
+    .side-panel {
+      display: flex;
+      flex-direction: column;
+    }
+    .left-source {
+      width: 45%;
+      border-right: 2px solid #1a1c1e;
+    }
+    .right-target {
+      flex: 1;
+    }
+
+    /* 列表标题 */
+    .list-header {
+      background: #1e2124;
+      color: #9ca3af;
+      font-size: 0.75rem;
+      font-weight: bold;
+      padding: 6px 12px;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid #3f4650;
+      letter-spacing: 1px;
+    }
+
+    /* 滚动区域 */
+    .scroll-area {
+      padding: 8px;
+      overflow-y: auto;
+      flex: 1;
+      max-height: 420px;
+    }
+    .scroll-area::-webkit-scrollbar { width: 6px; }
+    .scroll-area::-webkit-scrollbar-track { background: #1a1c1e; }
+    .scroll-area::-webkit-scrollbar-thumb { background: #4b5563; }
+
+    /* ===== 左侧：军团池 (独立卡片) ===== */
+    .pool-group {
+      margin-bottom: 12px;
+      background: #1e2124;
+      border: 1px solid #4b5563;
+    }
+    .pool-group-header {
+      background: #272c31;
+      padding: 4px 8px;
+      font-size: 0.75rem;
+      font-weight: bold;
+      color: #d1d5db;
+      border-bottom: 1px solid #4b5563;
+    }
+    
+    /* 独立军团卡片网格布局 */
+    .unit-grid {
+      padding: 6px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 6px;
+    }
+
+    /* 独立军团卡片 */
+    .unit-card {
+      background: #1a1c1e;
+      border: 1px solid #4b5563;
+      border-top: 3px solid #d97706; /* 橙色标识机动部队 */
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      transition: background 0.1s, border-color 0.1s;
+    }
+    .unit-card:hover {
+      background: #272c31;
+      border-color: #5a6169;
+    }
+    .unit-card-top {
+      padding: 6px 4px 2px;
+      display: flex;
+      justify-content: center;
+      font-size: 1.5rem; /* Icon 放大 */
+    }
+    .unit-card-label {
+      text-align: center;
+      font-size: 0.7rem;
+      font-weight: bold;
+      color: #e5e7eb;
+      padding: 0 4px 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .unit-card-arrow {
+      background: #272c31;
+      text-align: center;
+      padding: 3px 0;
+      font-family: monospace;
+      font-size: 0.85rem;
+      color: #d97706;
+      border-top: 1px solid #374151;
+    }
+
+    /* ===== 右侧：目标州 (分栏展示) ===== */
+    
+    /* 横栏分割线 */
+    .section-divider {
+      background: #1a1c1e;
+      color: #9ca3af;
+      padding: 5px 12px;
+      font-size: 0.7rem;
+      font-weight: bold;
+      text-transform: uppercase;
+      border-top: 2px solid #3f4650;
+      border-bottom: 1px solid #3f4650;
+      display: flex;
+      justify-content: space-between;
+      letter-spacing: 1px;
+    }
+    .section-divider.purple { color: #a78bfa; border-top-color: #7c3aed; }
+    .section-divider.green { color: #10b981; border-top-color: #047857; }
+
+    /* 上栏：驻军区 */
+    .garrison-area {
+      background: #1f1d2b;
+      padding: 8px;
+    }
+    .garrison-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 6px;
+    }
+    /* 驻军卡片（紫色虚线，不可点击拖拽） */
+    .unit-card.garrison {
+      border-top: 3px solid #7c3aed;
+      border-left: 1px dashed #7c3aed;
+      border-right: 1px dashed #7c3aed;
+      border-bottom: 1px dashed #7c3aed;
+      background: rgba(124, 58, 237, 0.05);
+      cursor: default;
+    }
+    .unit-card.garrison:hover { background: rgba(124, 58, 237, 0.05); }
+    .unit-card.garrison .unit-card-arrow {
+      color: #6b7280;
+      background: transparent;
+      border-top: 1px dashed #7c3aed;
+      font-size: 0.65rem;
+    }
+
+    /* 下栏：机动部队区 */
+    .assigned-area {
+      background: #22272e;
+      padding: 8px;
+      flex: 1;
+      min-height: 180px;
+    }
+    .slots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 6px;
+    }
+    
+    /* 已入驻的军团卡片（绿色实线） */
+    .unit-card.assigned {
+      border-top: 3px solid #10b981;
+      border-color: #10b981;
+      background: #1e2124;
+    }
+    .unit-card.assigned .unit-card-arrow {
+      color: #10b981;
+      background: #1a1c1e;
+      border-top: 1px solid #10b981;
+    }
+
+    /* 空槽位 */
+    .empty-slot {
+      background: #1a1c1e;
+      border: 2px dashed #4b5563;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      min-height: 80px;
+      font-size: 0.75rem;
+      color: #6b7280;
+    }
+    .empty-slot .s-icon { font-size: 1.2rem; margin-bottom: 2px; }
+
+    /* 底部状态栏 */
+    .footer-status {
+      background: #2a2e31;
+      padding: 6px 12px;
+      border-top: 1px solid #4b5563;
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      color: #9ca3af;
+    }
+  </style>
+</head>
+<body>
+
+<div class="hoi4-panel">
+  
+  <!-- 顶部 -->
+  <div class="tactical-map-bg">
+    <div class="map-overlay"></div>
+    <div class="panel-title">军团调遣指派 · <span>北境州</span></div>
+  </div>
+
+  <!-- 核心区 -->
+  <div class="data-body">
+    
+    <!-- ===== 左侧：可用军团池 ===== -->
+    <div class="side-panel left-source">
+      <div class="list-header">
+        <span>可用机动军团</span>
+        <span>点击卡片分配 ↓</span>
+      </div>
+      <div class="scroll-area">
+        
+        <!-- 后备池 -->
+        <div class="pool-group">
+          <div class="pool-group-header">中央后备军团池</div>
+          <div class="unit-grid">
+            <!-- 独立卡片：icon / label / arrow -->
+            <div class="unit-card">
+              <div class="unit-card-top">🛡️</div>
+              <div class="unit-card-label">第1装甲军</div>
+              <div class="unit-card-arrow">[ → ]</div>
+            </div>
+            <div class="unit-card">
+              <div class="unit-card-top">⚔️</div>
+              <div class="unit-card-label">第3步兵军</div>
+              <div class="unit-card-arrow">[ → ]</div>
+            </div>
+            <div class="unit-card">
+              <div class="unit-card-top">🐎</div>
+              <div class="unit-card-label">第7骑兵军</div>
+              <div class="unit-card-arrow">[ → ]</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 铁河州驻扎 -->
+        <div class="pool-group">
+          <div class="pool-group-header">铁河州 (驻扎 2)</div>
+          <div class="unit-grid">
+            <div class="unit-card">
+              <div class="unit-card-top">🛡️</div>
+              <div class="unit-card-label">铁河守备军</div>
+              <div class="unit-card-arrow">[ → ]</div>
+            </div>
+            <div class="unit-card">
+              <div class="unit-card-top">⚔️</div>
+              <div class="unit-card-label">第2城防军</div>
+              <div class="unit-card-arrow">[ → ]</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ===== 右侧：目标州配置 ===== -->
+    <div class="side-panel right-target">
+      
+      <!-- 上栏：州固定驻军 -->
+      <div class="section-divider purple">
+        <span>🏰 州固定驻军 (不可调离)</span>
+        <span>等级 2</span>
+      </div>
+      <div class="garrison-area">
+        <div class="garrison-grid">
+          <!-- 驻军独立卡片（不可拖动） -->
+          <div class="unit-card garrison">
+            <div class="unit-card-top">🏰</div>
+            <div class="unit-card-label">北境第1驻军</div>
+            <div class="unit-card-arrow">固定</div>
+          </div>
+          <div class="unit-card garrison">
+            <div class="unit-card-top">🏰</div>
+            <div class="unit-card-label">北境第2驻军</div>
+            <div class="unit-card-arrow">固定</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下栏：机动军团防区 -->
+      <div class="section-divider green">
+        <span>⚔️ 机动防区 (可调配)</span>
+        <span>容量 2 / 4</span>
+      </div>
+      <div class="assigned-area">
+        <div class="slots-grid">
+          
+          <!-- 已驻扎的独立军团卡片 -->
+          <div class="unit-card assigned">
+            <div class="unit-card-top">🛡️</div>
+            <div class="unit-card-label">第1装甲军</div>
+            <div class="unit-card-arrow">[ ← 撤回 ]</div>
+          </div>
+          <div class="unit-card assigned">
+            <div class="unit-card-top">⚔️</div>
+            <div class="unit-card-label">第3步兵军</div>
+            <div class="unit-card-arrow">[ ← 撤回 ]</div>
+          </div>
+          
+          <!-- 空位 -->
+          <div class="empty-slot">
+            <span class="s-icon">＋</span>
+            <span>空余槽位</span>
+          </div>
+          <div class="empty-slot">
+            <span class="s-icon">＋</span>
+            <span>空余槽位</span>
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+
+  <!-- 底部 -->
+  <div class="footer-status">
+    <span>注: 驻军与州深度绑定，机动军团可按需调拨。</span>
+    <span>点击左侧卡片 → 填入机动防区 · 点击右侧机动卡片 → 撤回左侧</span>
+  </div>
+
+</div>
+
+</body>
+</html>

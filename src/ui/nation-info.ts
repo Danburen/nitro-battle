@@ -4,10 +4,10 @@ import type { GameState } from "../game/types/state.ts";
 import { hasDefensePact } from "../game/access.ts";
 import { stabilityOf } from "../game/stability.ts";
 import { t } from "../i18n/index.ts";
-import { html } from "./text.ts";
+import { html } from "../common/text/text.ts";
 import { helpButton } from "./panel.ts";
 import { tendencyBadge } from "./tendency.ts";
-import { resolveTexts, trustedParts } from "./view.ts";
+import { resolveTexts, trustedParts } from "../common/dom/view.ts";
 
 /**
  * One nation-overview implementation shared by every surface: the nation
@@ -61,13 +61,14 @@ export function nationStatSteps(state: GameState, stats: NationStats, chunk = 24
                 if (province.owner !== stats.nationId) continue;
                 stats.provinces++;
                 if (province.isCity) stats.cities++;
+                stats.farms += province.buildings.filter((building) => building === "farm").length;
                 if (province.stateId >= 0) stats.stateIds.add(province.stateId);
             }
         });
     }
     steps.push(() => {
         for (const army of state.armies.values()) {
-            if (army.nation !== stats.nationId) continue;
+            if (army.nation !== stats.nationId || army.boundState !== undefined) continue;
             stats.armies++;
             stats.regiments += army.regiments.length;
         }
@@ -82,7 +83,6 @@ export function nationStatSteps(state: GameState, stats: NationStats, chunk = 24
             if (owner !== stats.nationId) continue;
             stats.controlledStates++;
             stats.factories += region.factories;
-            stats.farms += region.buildings.filter((building) => building === "farm").length;
             stats.infrastructure += region.infrastructure;
         }
         stats.maxFactories = Math.max(0, ...byOwner.values());

@@ -11,11 +11,11 @@ import { TRADE_AGREEMENT_DAYS } from "../game/trade.ts";
 import type { DiplomaticRequest } from "../game/types/diplomacy.ts";
 import type { GameState } from "../game/types/state.ts";
 import { t } from "../i18n/index.ts";
-import { escapeGameText, html, iconMaskStyle } from "./text.ts";
-import { tooltipAttrs } from "./tooltip.ts";
+import { escapeGameText, html, iconMaskStyle } from "../common/text/text.ts";
+import { tooltipAttrs } from "../common/dom/tooltip.ts";
 import { nationFlagHtmlFor } from "./flags.ts";
 import { TRADE_KIND_LABEL, cadenceToken, transferList } from "./trade.ts";
-import { resolveTexts, trustedParts } from "./view.ts";
+import { resolveTexts, trustedParts } from "../common/dom/view.ts";
 
 /** Only pending offers aimed at the player get an icon; dead ones expire in the turn tick. */
 export function pendingPlayerRequests(state: GameState): DiplomaticRequest[] {

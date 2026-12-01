@@ -9,8 +9,8 @@ import type { Nation } from "../game/types/entities.ts";
 import type { TradeResource } from "../game/types/trade.ts";
 import { t } from "../i18n/index.ts";
 import { richHelpButton } from "./panel.ts";
-import { chipToken, escapeHtml, html, TEXT_TERMS } from "./text.ts";
-import { resolveTexts, trustedParts } from "./view.ts";
+import { chipToken, escapeHtml, html, TEXT_TERMS } from "../common/text/text.ts";
+import { resolveTexts, trustedParts } from "../common/dom/view.ts";
 
 const INTEL_RESOURCES: readonly TradeResource[] = ["funds", "manpower", "industry", "raw", "food"];
 

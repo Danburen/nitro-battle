@@ -7,7 +7,16 @@ import {
 import { claimCostOf, warPrepDays } from "../game/diplomacy.ts";
 import { resourceRates } from "../game/economy.ts";
 import { generateWorld } from "../game/generator/index.ts";
+import type { AITendencyId } from "../game/ai/types.ts";
+import type { GameState } from "../game/types/state.ts";
 import { lineState } from "./fixture.ts";
+
+function withPlayerTendency(state: GameState, tendency: AITendencyId): GameState {
+    return {
+        ...state,
+        nations: state.nations.map((nation) => nation.id === 0 ? { ...nation, tendency } : nation),
+    };
+}
 
 test("every generated nation gets a stable, valid temperament", () => {
     const first = generateWorld({ seed: 42, mapSize: "small", nationCount: 4 });
@@ -108,17 +117,17 @@ test("the five numeric effects are signed and Balanced stays neutral", () => {
 });
 
 test("tendency effects reach income, recruitment, war goals and claims", () => {
-    const state = lineState({ sizes: [2, 2], owners: [0, 1] });
-    const base = resourceRates(state, 0);
-    state.nations[0].tendency = "trader";
-    const trader = resourceRates(state, 0);
+    const baseState = lineState({ sizes: [2, 2], owners: [0, 1] });
+    const base = resourceRates(baseState, 0);
+    const traderState = withPlayerTendency(baseState, "trader");
+    const trader = resourceRates(traderState, 0);
     assert.ok(trader.fundsGross > base.fundsGross);
     assert.ok(trader.politicalPower > base.politicalPower);
     assert.ok(trader.manpowerCap < base.manpowerCap);
-    assert.equal(claimCostOf(state, 0), 6);
-    assert.equal(warPrepDays(state, 0, "conquest"), 5);
-    assert.equal(warPrepDays(state, 0, "annex"), 9);
-    state.nations[0].tendency = "expansionist";
-    assert.equal(claimCostOf(state, 0), 10);
-    assert.equal(warPrepDays(state, 0, "conquest"), 2);
+    assert.equal(claimCostOf(traderState, 0), 6);
+    assert.equal(warPrepDays(traderState, 0, "conquest"), 5);
+    assert.equal(warPrepDays(traderState, 0, "annex"), 9);
+    const expansionistState = withPlayerTendency(baseState, "expansionist");
+    assert.equal(claimCostOf(expansionistState, 0), 10);
+    assert.equal(warPrepDays(expansionistState, 0, "conquest"), 2);
 });

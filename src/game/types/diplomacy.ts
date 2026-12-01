@@ -26,8 +26,8 @@ export interface War {
     aggressor: number;
     defender: number;
     goal: WarGoalKind;
+    /** Conquest goal: the whole state changes owner. Annex has no single state. */
     stateId: number | null;
-    targetSites: number[];
     startedDay: number;
 }
 

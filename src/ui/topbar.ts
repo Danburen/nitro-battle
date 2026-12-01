@@ -1,20 +1,20 @@
 import type { GameEngine } from "../game/engine.ts";
 import type { SoundManager } from "../audio/index.ts";
 import { resourceBreakdown, resourceRates } from "../game/economy.ts";
-import { armyUnitCap, nationUnitCount } from "../game/provinceArmy.ts";
+import { armyUnitCap, nationUnitCount } from "../game/stateArmies.ts";
 import { DIPLOMATIC_PROFILES } from "../game/diplomacy.ts";
 import { policySwitchUpkeep } from "../game/policy.ts";
-import { stabilityManpower, stabilityPolitics, stabilityProduction } from "../game/stability.ts";
 import { POLICY_SWITCH_COST, POLICY_SWITCH_DAYS } from "../game/types/policy.ts";
 import { FOOD_SURPLUS_RATIO, POPULATION_PER_POINT, PP_CAP } from "../game/types/economy.ts";
 import { DAYS_PER_SEASON } from "../game/types/world.ts";
 import { t } from "../i18n/index.ts";
 import type { MessageKey } from "../i18n/index.ts";
 import { nationOverviewBody, nationStats } from "./nation-info.ts";
-import { compactNumber, peopleCount, gameText, setGameHtml, setGameText, signedCompact, game } from "./text.ts";
-import type { TextKey } from "./text.ts";
+import { compactNumber, peopleCount, gameText, setGameHtml, setGameText, signedCompact, game } from "../common/text/text.ts";
+import type { TextKey } from "../common/text/text.ts";
 import { nationFlagHtmlFor } from "./flags.ts";
-import { renderUiView } from "./view.ts";
+import { renderUiView } from "../common/dom/view.ts";
+import { modifierBlock, traceLines } from "./modifierLines.ts";
 
 const SOUND_ON_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 4.5 4.5H2a.5.5 0 0 0-.5.5v6a.5.5 0 0 0 .5.5h2.5L8 14.5a.5.5 0 0 0 .8-.4V1.9a.5.5 0 0 0-.8-.4Z"/><path d="M10.5 5a3.5 3.5 0 0 1 0 6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M12.3 3a6 6 0 0 1 0 10" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`;
 const SOUND_OFF_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 4.5 4.5H2a.5.5 0 0 0-.5.5v6a.5.5 0 0 0 .5.5h2.5L8 14.5a.5.5 0 0 0 .8-.4V1.9a.5.5 0 0 0-.8-.4Z"/><path d="m10.5 6 4 4m0-4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
@@ -110,38 +110,15 @@ export class TopBar {
 
         const fmt = (value: number): string => (Math.round(value * 10) / 10).toString();
         const signed = (value: number): string => `${value >= 0 ? "+" : ""}${fmt(value)}`;
-        const policyPercent = (mult: number): string => {
-            const percent = Math.round((mult - 1) * 100);
-            return `${percent > 0 ? "+" : ""}${percent}%`;
-        };
         const net = Math.round(rates.fundsNet);
         const snap = detail.stability;
-        const economyFactor = stabilityProduction(player);
-        const adminBonus = Math.min(15, 1.5 * snap.admin);
-        const occupiedPenalty = Math.min(10, 0.3 * snap.occupiedProvinces);
-        const foodStance = snap.food > 0 ? t("ui.topbar.stability.foodSurplus")
-            : snap.food < 0 ? t("ui.topbar.stability.foodShortage")
-            : t("ui.topbar.stability.foodBalance");
-        // Only occupied land drags stability; a nation ruling its own cores sees no line.
-        const occupiedLine = snap.occupiedProvinces > 0
-            ? t("ui.topbar.stability.occupiedLine", {
-                penalty: occupiedPenalty.toFixed(1),
-                count: snap.occupiedProvinces,
-            })
-            : "";
+        const traces = detail.modifiers;
         this.renderStability(Math.round(snap.value), Math.round(snap.target));
         this.resStability.dataset.tooltipTitle = "[[stability]]";
         this.resStability.dataset.tooltipBody = t("ui.topbar.stability.body", {
             value: Math.round(snap.value),
             target: Math.round(snap.target),
-            adminBonus: adminBonus.toFixed(1),
-            war: 5 * snap.wars,
-            conscription: `${snap.conscription >= 0 ? "+" : ""}${snap.conscription}`,
-            occupiedLine,
-            foodStance,
-            economyFactor: economyFactor.toFixed(2),
-            politicsFactor: stabilityPolitics(player).toFixed(2),
-            manpowerFactor: stabilityManpower(player).toFixed(2),
+            effects: traceLines(traces, "stabilityTarget"),
         });
         this.renderResource(this.resFunds, "funds", Math.floor(player.funds), signedCompact(net));
         this.resFunds.dataset.tooltipTitle = "[[funds]]";
@@ -150,22 +127,19 @@ export class TopBar {
             farms: signed(detail.funds.farms),
             factories: signed(detail.funds.factories),
             infrastructure: signed(detail.funds.infrastructure),
-            policyBonus: policyPercent(detail.funds.policyMult),
-            tendencyBonus: policyPercent(detail.funds.tendencyMult),
-            stabilityFactor: economyFactor.toFixed(2),
             upkeep: fmt(detail.funds.upkeep),
             net: signed(detail.funds.net),
+            effects: modifierBlock(traceLines(traces, "funds")),
         });
         const units = nationUnitCount(state, 0);
         const unitCap = armyUnitCap(state, 0);
-        const sharePercent = Math.round(detail.manpower.share * 1000) / 10;
         this.renderResource(this.resManpower, "armyUnits", units, `/ ${unitCap}`, units >= unitCap);
         this.resManpower.dataset.tooltipTitle = "[[armyUnits]]";
         this.resManpower.dataset.tooltipBody = t("ui.topbar.manpower.body", {
             units,
             cap: unitCap,
-            sharePercent,
             people: peopleCount(detail.manpower.population * POPULATION_PER_POINT),
+            effects: modifierBlock(traceLines(traces, "manpowerCap", "manpower")),
         });
         this.renderResource(this.resIndustry, "industry", Math.floor(player.industry), `+${compactNumber(rates.industryNet)}`, player.industry >= detail.industry.cap);
         this.resIndustry.dataset.tooltipTitle = t("ui.topbar.tip.reserve", { token: "industry" });
@@ -174,15 +148,9 @@ export class TopBar {
             cities: signed(detail.industry.cities),
             factories: signed(detail.industry.factories),
             infrastructure: signed(detail.industry.infrastructure),
-            policyBonus: policyPercent(detail.industry.policyMult),
-            stabilityFactor: economyFactor.toFixed(2),
             upkeep: fmt(detail.chain.industryArmyUse),
             cap: Math.round(detail.industry.cap),
-            shortageLine: detail.chain.industryFactor < 1
-                ? t("ui.topbar.industry.shortageLine", {
-                    percent: Math.round((detail.chain.industryFactor - 1) * 100),
-                })
-                : "",
+            effects: modifierBlock(traceLines(traces, "industry")),
         });
 
         const chain = detail.chain;
@@ -194,6 +162,7 @@ export class TopBar {
             factoryUse: fmt(rawFlow.factoryUse),
             net: signed(rawFlow.net),
             cap: rawFlow.cap,
+            effects: modifierBlock(traceLines(traces, "raw")),
         });
 
         const foodFlow = chain.food;
@@ -203,7 +172,6 @@ export class TopBar {
             gross: signed(foodFlow.gross),
             provinces: signed(foodFlow.provinces),
             farms: signed(foodFlow.farms),
-            stabilityFactor: economyFactor.toFixed(2),
             consumption: fmt(foodFlow.consumption - foodFlow.armyUse),
             armyUse: fmt(foodFlow.armyUse),
             net: signed(foodFlow.net),
@@ -213,6 +181,7 @@ export class TopBar {
                     ? t("ui.topbar.food.surplus", { bonus: Math.round(foodFlow.surplusBonus * 100) })
                     : t("ui.topbar.food.balanced", { ratio: Math.round(FOOD_SURPLUS_RATIO * 100) }),
             cap: foodFlow.cap,
+            effects: modifierBlock(traceLines(traces, "food", "populationGrowth")),
         });
 
         this.renderResource(this.resPp, "politics", Math.floor(player.politicalPower), `+${compactNumber(Math.round(rates.politicalPower))}`, player.politicalPower >= PP_CAP);
@@ -225,15 +194,13 @@ export class TopBar {
             total: fmt(detail.political.total),
             base: detail.political.base,
             admin: detail.political.admin,
-            policy: detail.political.policy,
-            tendency: signed(detail.political.tendency),
-            stabilityFactor: detail.political.stability.toFixed(2),
             diploUpkeep: diplomaticUpkeep > 0
                 ? t("ui.topbar.politics.diploUpkeep", { amount: diplomaticUpkeep })
                 : "",
             switchUpkeep: switchUpkeep > 0
                 ? t("ui.topbar.politics.switchUpkeep", { amount: switchUpkeep })
                 : "",
+            effects: modifierBlock(traceLines(traces, "politicalPower")),
             cap: PP_CAP,
             switchCost: POLICY_SWITCH_COST,
             switchDays: POLICY_SWITCH_DAYS,

@@ -1,5 +1,6 @@
 import { t } from "../i18n/index.ts";
-import { effectsOf, tendencyProfileOf, tendencyTuning } from "./ai/tendencies.ts";
+import { tendencyProfileOf, tendencyTuning } from "./ai/tendencies.ts";
+import { applyModifiers } from "./modifiers/index.ts";
 import type { AITuning } from "./ai/types.ts";
 import { hasDefensePact, isProtectedRelation } from "./access.ts";
 import { applyDefensePactWar } from "./defensePact.ts";
@@ -19,12 +20,14 @@ export const CLAIM_COST = 8;
 
 /** Tendency-adjusted price of adding or cancelling one state claim. */
 export function claimCostOf(state: GameState, nation: number): number {
-    return Math.max(1, CLAIM_COST + effectsOf(state.nations[nation]?.tendency).claimCostDelta);
+    return Math.max(1, applyModifiers("claimCost", CLAIM_COST, { state, nationId: nation }).value);
 }
 
 /** Tendency-adjusted days needed to prepare a conquest or annexation casus belli. */
 export function warPrepDays(state: GameState, nation: number, kind: DiplomaticActionKind): number {
-    return Math.max(1, DIPLOMATIC_PROFILES[kind].days + effectsOf(state.nations[nation]?.tendency).prepDaysDelta);
+    return Math.max(1, applyModifiers("warPrepDays", DIPLOMATIC_PROFILES[kind].days, {
+        state, nationId: nation,
+    }).value);
 }
 
 export const DIPLOMATIC_PROFILES = {
@@ -388,7 +391,7 @@ export function canDeclareWar(state: GameState, from: number, to: number, action
 export function nationPower(state: GameState, nationId: number): number {
     let power = 0;
     for (const army of state.armies.values()) {
-        if (army.nation !== nationId) continue;
+        if (army.nation !== nationId || army.boundState !== undefined) continue;
         const orgMult = 0.4 + 0.6 * (army.org / 100);
         for (const regiment of army.regiments) {
             const profile = UNIT_PROFILES[regiment.kind];
@@ -461,11 +464,10 @@ export function startWar(core: GameCore, aggressor: number, defender: number, ac
     const state = core.state;
     const action = declarationAction(state, aggressor, defender, actionId);
     if (!action) return false;
-    const targetSites = state.provinces.filter((province) => province.legalOwner === defender &&
-        (action.kind === "annex" || province.stateId === action.stateId)).map((province) => province.site);
-    if (targetSites.length === 0) return false;
+    if (action.kind === "conquest" && action.stateId === null) return false;
+    if (action.kind === "annex" && !state.provinces.some((province) => province.legalOwner === defender)) return false;
     state.diplomaticActions.splice(state.diplomaticActions.indexOf(action), 1);
-    state.wars.push({ aggressor, defender, goal: action.kind, stateId: action.stateId, targetSites, startedDay: state.day });
+    state.wars.push({ aggressor, defender, goal: action.kind, stateId: action.stateId, startedDay: state.day });
     setWar(state, aggressor, defender, true);
     // Declaring adds a further hit on top of the shared war-pair penalty.
     shiftStability(state.nations[aggressor], -STABILITY_DECLARATION_SHIFT);

@@ -1,5 +1,5 @@
 import { Biome } from "../terrain/biome.ts";
-import { LCGRandom } from "../../utils/LCGRandom.ts";
+import type { RandomSource } from "../../common/random/types.ts";
 
 /** Terrain families used to pick style-matching suffixes. */
 export type TerrainClass =
@@ -208,7 +208,7 @@ function trainMarkov(samples: readonly string[]): MarkovModel {
     return { starts, chain };
 }
 
-function markovDraw(model: MarkovModel, rand: LCGRandom, maxLen: number): string | null {
+function markovDraw(model: MarkovModel, rand: RandomSource, maxLen: number): string | null {
     let key = "^^";
     let out = "";
     while (out.length < maxLen) {
@@ -237,12 +237,12 @@ function terrainAffinity(name: string, terrain: TerrainClass): boolean {
  * pool as fallback, then length / blacklist / global-dedup post-processing.
  */
 export class NameGenerator {
-    private readonly rand: LCGRandom;
+    private readonly rand: RandomSource;
     private readonly used = new Set<string>();
     private readonly models = new Map<number, MarkovModel>();
     private readonly pools = new Map<string, string[]>();
 
-    constructor(rand: LCGRandom) {
+    constructor(rand: RandomSource) {
         this.rand = rand;
     }
 

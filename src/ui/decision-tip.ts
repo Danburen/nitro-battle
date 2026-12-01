@@ -1,7 +1,7 @@
 import type { DecisionFactor, DecisionVerdict, DiplomaticDecision } from "../game/types/decision.ts";
 import { t } from "../i18n/index.ts";
-import { escapeHtml } from "./text.ts";
-import { rawTooltipAttrs } from "./tooltip.ts";
+import { escapeHtml } from "../common/text/text.ts";
+import { rawTooltipAttrs } from "../common/dom/tooltip.ts";
 
 /** Shared verdict wording; the boolean behind it always comes from the game layer. */
 const VERDICT_TEXT: Record<DecisionVerdict, string> = {

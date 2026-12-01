@@ -47,51 +47,6 @@
     color: var(--full-stack);
 }
 
-.org-v {
-    position: relative;
-    width: 5px;
-    height: 22px;
-    flex: none;
-    border-radius: 3px;
-    background: #21262d;
-    border: 1px solid var(--border-muted);
-    overflow: hidden;
-}
-
-.org-v i {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: #58a6ff;
-}
-
-.org-v.mid i {
-    background: #d29922;
-}
-
-.org-v.low i {
-    background: #f85149;
-}
-
-.org-v.big {
-    width: 9px;
-    height: 42px;
-}
-
-.regiment-chip {
-    cursor: default;
-    padding: 2px 6px 2px 3px;
-}
-
-.regiment-chip:hover {
-    border-color: var(--border-muted);
-}
-
-.regiment-chip .sel-glyph {
-    background: #30363d;
-}
-
 .reg-hp {
     width: 22px;
     height: 4px;
@@ -104,80 +59,6 @@
     display: block;
     height: 100%;
     background: #3fb950;
-}
-
-.army-command {
-    margin-top: calc(8px * var(--site-space, 1));
-    padding: 8px;
-    border: 1px solid var(--border-muted);
-    border-radius: var(--site-radius);
-    background: rgba(88, 166, 255, 0.05);
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-}
-
-.army-command-head {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-    font-size: calc(12px * var(--site-type, 1));
-}
-
-.army-command-head b {
-    color: var(--pc, var(--site-fg));
-}
-
-.march-note {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 5px 8px;
-    border: 1px dashed var(--site-accent);
-    border-radius: var(--site-radius);
-    font-size: calc(11px * var(--site-type, 1));
-    color: #79c0ff;
-}
-
-.battle-box {
-    margin-top: calc(8px * var(--site-space, 1));
-    padding: 8px;
-    border: 1px solid rgba(248, 81, 73, 0.5);
-    border-radius: var(--site-radius);
-    background: rgba(248, 81, 73, 0.07);
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-}
-
-.battle-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    font-size: calc(12px * var(--site-type, 1));
-    font-weight: 600;
-    color: #ffa198;
-}
-
-.battle-sides {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    flex-wrap: wrap;
-    font-size: calc(11px * var(--site-type, 1));
-}
-
-.battle-sides span:first-child {
-    color: var(--pc, var(--site-fg));
-    font-weight: 600;
-}
-
-.battle-vs {
-    color: var(--site-muted);
-    font-family: var(--mono);
 }
 
 .build-section {
@@ -212,4 +93,3 @@
 .intel-building-card:hover, .intel-building-card:focus-visible, .intel-help:hover, .intel-help:focus-visible { border-color: var(--site-accent); color: var(--site-fg); background: color-mix(in srgb, var(--site-accent) 10%, var(--site-bg)); outline: none; }
 .intel-building-card:focus-visible, .intel-help:focus-visible { box-shadow: 0 0 0 1px var(--site-accent); }
 .province-facilities .intel-building-cards { grid-template-columns: repeat(2, minmax(0, 60px)); margin-bottom: 0; }
-

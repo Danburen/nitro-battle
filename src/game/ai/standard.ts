@@ -1,10 +1,11 @@
-import { LCGRandom } from "../../utils/LCGRandom.ts";
+import type { RandomSource, SerializedRandomState } from "../../common/random/types.ts";
 import { claimedDefenseSites } from "../defense.ts";
 import { canBuild, canBuildProvince, canTrain, factoryTotals, resourceRates } from "../economy.ts";
-import { supplyLevel } from "../supply.ts";
-import { armyAt, isHostileProvince } from "../rules.ts";
-import { armyUnitCap, nationUnitCount } from "../provinceArmy.ts";
+import { isHostileState, stateOwner, statesAdjacent } from "../rules.ts";
+import { availableOrigins, canAttackState } from "../stateBattle.ts";
+import { armyUnitCap, nationUnitCount } from "../stateArmies.ts";
 import { BUILDING_PROFILES } from "../types/building.ts";
+import { RESERVE_STATE } from "../types/organization.ts";
 import { UNIT_PROFILES, UnitKind } from "../types/unit.ts";
 import type { GameState } from "../types/state.ts";
 import type { ProvinceBuildingKind, StateBuildingKind } from "../types/building.ts";
@@ -16,18 +17,22 @@ const FUNDS_RESERVE = 150;
 const MAX_TRAINS_PER_TURN = 2;
 const MAX_BUILDS_PER_TURN = 1;
 
-/**
- * Economic opponent: spend surplus on buildings, factory output and fresh
- * province regiments. Combat is resolved by the shared province clash pass,
- * so the AI never issues independent army orders.
- */
+/** Economic opponent: builds, recruits into reserve and opens state battles. */
 export class StandardAI implements AIController {
     readonly nationId: number;
-    private readonly rand: LCGRandom;
+    private readonly rand: RandomSource;
 
-    constructor(nationId: number, seed: number) {
+    constructor(nationId: number, rand: RandomSource) {
         this.nationId = nationId;
-        this.rand = new LCGRandom(seed ^ (nationId * 0x9e3779b1));
+        this.rand = rand;
+    }
+
+    snapshotRandom(): SerializedRandomState {
+        return this.rand.snapshot();
+    }
+
+    restoreRandom(state: SerializedRandomState): void {
+        this.rand.restore(state);
     }
 
     takeTurn(state: GameState): AIAction[] {
@@ -37,13 +42,14 @@ export class StandardAI implements AIController {
         const profile = tendencyProfileOf(state.nations[this.nationId]?.tendency);
         const frontDistance = this.frontDistance(state);
 
-        const builds = this.pickBuilds(state, frontDistance, profile);
+        const builds = this.pickBuilds(state, profile);
         actions.push(...builds);
         const { total } = factoryTotals(state, this.nationId);
         const queued = state.construction.filter((order) => order.nation === this.nationId).length + builds.length;
         const idle = Math.min(total, Math.max(1, Math.ceil(total / 3), Math.min(Math.max(1, total - 1), queued * 2)));
         actions.push({ kind: "factoryProduction", prod: total - idle });
         actions.push(...this.pickTrains(state, frontDistance, profile));
+        actions.push(...this.pickAttacks(state, profile));
         return actions;
     }
 
@@ -53,7 +59,7 @@ export class StandardAI implements AIController {
 
         for (const province of state.provinces) {
             if (!state.terrain.passable[province.site]) continue;
-            if (!isHostileProvince(state, this.nationId, province.site)) continue;
+            if (!isHostileState(state, this.nationId, province.stateId)) continue;
             distance[province.site] = 0;
             queue.push(province.site);
         }
@@ -72,15 +78,17 @@ export class StandardAI implements AIController {
     }
 
     private threatened(state: GameState, site: number): boolean {
-        for (const edge of state.graph.adjacency[site]) {
-            const occupant = armyAt(state, edge.site);
-            if (occupant && occupant.nation !== this.nationId &&
-                state.war[this.nationId]?.[occupant.nation]) return true;
+        const regionId = state.provinces[site].stateId;
+        for (const region of state.states) {
+            if (region.id === regionId || !statesAdjacent(state, region.id, regionId)) continue;
+            if (!isHostileState(state, this.nationId, region.id)) continue;
+            if ([...state.armies.values()].some((army) => army.nation === stateOwner(state, region.id)
+                && army.boundState === undefined && army.stateId === region.id && army.regiments.length > 0)) return true;
         }
         return false;
     }
 
-    private pickBuilds(state: GameState, frontDistance: Int32Array, profile: AITendencyProfile): AIAction[] {
+    private pickBuilds(state: GameState, profile: AITendencyProfile): AIAction[] {
         const nation = state.nations[this.nationId];
         const pending = state.construction.filter((order) => order.nation === this.nationId).length;
         // Avoid a huge backlog while retaining simultaneous construction.
@@ -101,38 +109,29 @@ export class StandardAI implements AIController {
             industry -= cost.costIndustry;
             return true;
         };
-        const fortAppetite = tendencyTuning(profile).fortAppetite;
-        const defensive = fortAppetite >= 0.75;
-        const economyFirst = profile.alliance >= 4 && profile.aggression <= 2;
-        const regions = state.states.filter((region) => state.provinces[region.center].owner === this.nationId)
-            .sort((a, b) => a.factories - b.factories || a.id - b.id);
+        const defensive = tendencyTuning(profile).fortAppetite >= 0.75;
+        const regions = state.states.filter((region) => stateOwner(state, region.id) === this.nationId)
+            .sort((a, b) => a.id - b.id);
         for (const region of regions) {
-            let priorities: StateBuildingKind[] = region.infrastructure < 2
-                ? (defensive ? ["infrastructure", "factory", "farm", "admin"] : ["factory", "infrastructure", "admin", "farm"])
-                : defensive ? ["infrastructure", "farm", "factory", "admin"]
-                : economyFirst ? ["farm", "factory", "infrastructure", "admin"]
-                : ["factory", "admin", "farm", "infrastructure"];
-            // Factories need raw inputs; a starving nation prioritises food first.
-            if (rawTight) priorities = priorities.filter((kind) => kind !== "factory");
-            if (foodTight) priorities = ["farm", ...priorities.filter((kind) => kind !== "farm")];
+            const priorities: StateBuildingKind[] = defensive || this.threatened(state, region.center)
+                ? ["fort", "infrastructure", "admin"]
+                : ["infrastructure", "fort", "admin"];
             for (const kind of priorities) {
                 if (!canBuild(state, this.nationId, region.id, kind) || !spend(kind)) continue;
                 actions.push({ kind: "build", stateId: region.id, buildingKind: kind });
                 break;
             }
         }
-        // A rival's claim is a standing threat: harden those provinces first.
+        // Farms and factories occupy the state's shared province building slots.
         const claimedSites = claimedDefenseSites(state, this.nationId);
         const ownedProvinces = state.provinces
-            .filter((province) => province.owner === this.nationId)
-            .sort((a, b) => Number(claimedSites.has(b.site)) - Number(claimedSites.has(a.site)));
+            .filter((province) => province.owner === this.nationId && state.terrain.passable[province.site])
+            .filter((province) => !province.buildings.some((kind) => kind === "farm" || kind === "factory"))
+            .sort((a, b) => Number(claimedSites.has(b.site)) - Number(claimedSites.has(a.site)) || a.site - b.site);
         for (const province of ownedProvinces) {
             if (actions.length >= maxBuilds) break;
-            const claimedFort = claimedSites.has(province.site);
-            const frontierFort = defensive && frontDistance[province.site] >= 0 && frontDistance[province.site] <= 2;
-            const kind: ProvinceBuildingKind | null = this.threatened(state, province.site) || claimedFort || frontierFort ? "fort"
-                : frontDistance[province.site] > 0 && supplyLevel(state, province.site) < 0.5 ? "supply" : null;
-            if (kind && canBuildProvince(state, this.nationId, province.site, kind) && spend(kind)) {
+            const kind: ProvinceBuildingKind = foodTight || rawTight ? "farm" : "factory";
+            if (canBuildProvince(state, this.nationId, province.site, kind) && spend(kind)) {
                 actions.push({ kind: "provinceBuild", site: province.site, buildingKind: kind });
             }
         }
@@ -174,8 +173,29 @@ export class StandardAI implements AIController {
             const unitProfile = UNIT_PROFILES[kind];
             if (funds < unitProfile.cost + FUNDS_RESERVE) continue;
             funds -= unitProfile.cost;
-            actions.push({ kind: "train", province: cities[i]?.site ?? null, unitKind: kind });
+            actions.push({ kind: "train", unitKind: kind });
         }
         return actions;
+    }
+
+    /** Attack one adjacent hostile state when the local units can spare the men. */
+    private pickAttacks(state: GameState, profile: AITendencyProfile): AIAction[] {
+        if (profile.aggression < 3 && this.rand.nextFloat() > 0.35) return [];
+        for (const region of state.states) {
+            if (stateOwner(state, region.id) !== this.nationId) continue;
+            const available = [...state.armies.values()]
+                .filter((army) => army.nation === this.nationId && army.boundState === undefined
+                    && (army.stateId === region.id || army.stateId === RESERVE_STATE))
+                .reduce((count, army) => count + army.regiments.length, 0);
+            if (available < 5) continue;
+            for (const target of state.states) {
+                if (!statesAdjacent(state, region.id, target.id)) continue;
+                if (!canAttackState(state, this.nationId, target.id)) continue;
+                if (!availableOrigins(state, this.nationId, target.id).includes(region.id)) continue;
+                if (target.garrison > available * 4) continue;
+                return [{ kind: "attack", stateId: target.id }];
+            }
+        }
+        return [];
     }
 }

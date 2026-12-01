@@ -6,6 +6,8 @@ export const UnitKind = {
     INFANTRY: 0,
     TANK: 1,
     ARTILLERY: 2,
+    /** State-bound defensive unit; weaker than infantry and never trainable. */
+    GARRISON: 3,
 } as const;
 
 export type UnitKind = (typeof UnitKind)[keyof typeof UnitKind];
@@ -75,6 +77,21 @@ export const UNIT_PROFILES: Readonly<Record<UnitKind, UnitProfile>> = {
         def: 2,
         get desc() { return t("game.types.unit.artillery.desc"); },
     },
+    [UnitKind.GARRISON]: {
+        get name() { return t("game.types.unit.garrison.name"); },
+        glyph: "▣",
+        cost: 0,
+        manpowerCost: 0,
+        industryCost: 0,
+        trainDays: 0,
+        upkeep: 0,
+        foodUpkeep: 0,
+        industryUpkeep: 0,
+        mp: 3,
+        atk: 2,
+        def: 2,
+        get desc() { return t("game.types.unit.garrison.desc"); },
+    },
 };
 
 export const UNIT_KINDS: readonly UnitKind[] = [
@@ -84,6 +101,6 @@ export const UNIT_KINDS: readonly UnitKind[] = [
 ];
 
 export const MAX_HP = 10;
-/** Regiments one army (军团) may hold. */
+/** Regiments one army may hold. */
 export const REGIMENT_CAP = 12;
 export const BUILD_REFUND = 0.5;

@@ -4,9 +4,9 @@ import { NEUTRAL, SEASONS } from "../../game/types/world.ts";
 import type { GameState } from "../../game/types/state.ts";
 import type { LogEntry } from "../../game/types/log.ts";
 import { t } from "../../i18n/index.ts";
-import { chipToken, escapeHtml, html } from "../text.ts";
-import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../view.ts";
-import type { UiPart, UiView } from "../view.ts";
+import { chipToken, escapeHtml, html } from "../../common/text/text.ts";
+import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../../common/dom/view.ts";
+import type { UiPart, UiView } from "../../common/dom/view.ts";
 import { buildReportDigest } from "./digest.ts";
 import type { DayBlock } from "./digest.ts";
 
@@ -89,7 +89,7 @@ function captureGroups(block: DayBlock, ctx: FeedRenderContext): UiPart[] {
         const key = "cap:" + block.day + ":" + nation;
         const states = [...new Set(entries.map((entry) => entry.event?.stateName).filter((name): name is string => Boolean(name)))];
         const tail = states.length
-            ? " · " + states.slice(0, 2).map((name) => escapeHtml(name)).join(ctx.text.listSeparator) +
+            ? "，" + states.slice(0, 2).map((name) => escapeHtml(name)).join(ctx.text.listSeparator) +
                 (states.length > 2 ? ctx.text.etc : "")
             : "";
         const rows = entries.map((entry) => {

@@ -89,10 +89,6 @@
     font-weight: 600;
 }
 
-.btn-block {
-    width: 100%;
-}
-
 kbd {
     font-family: var(--mono);
     font-size: calc(11px * var(--site-type, 1));
@@ -102,4 +98,3 @@ kbd {
     border-radius: 4px;
     background: rgba(1, 4, 9, 0.25);
 }
-

@@ -3,9 +3,9 @@ import type { DiplomaticDecision } from "../game/types/decision.ts";
 import type { ResourceVisibility, ResourceVisibilityMode } from "../game/resourceVisibility.ts";
 import { t } from "../i18n/index.ts";
 import type { MessageKey } from "../i18n/index.ts";
-import { escapeHtml, iconMaskStyle, gameText, signedCompact, TEXT_TERMS, game, html, termLabel } from "./text.ts";
-import { rawTooltipAttrs, tooltipAttrs } from "./tooltip.ts";
-import { resolveTexts, trustedParts } from "./view.ts";
+import { escapeHtml, iconMaskStyle, gameText, signedCompact, TEXT_TERMS, game, html, termLabel } from "../common/text/text.ts";
+import { rawTooltipAttrs, tooltipAttrs } from "../common/dom/tooltip.ts";
+import { resolveTexts, trustedParts } from "../common/dom/view.ts";
 
 export const TRADE_KIND_LABEL: Readonly<Record<TradeKind, string>> = {
     get exchange() { return t("ui.trade.kind.exchange"); },

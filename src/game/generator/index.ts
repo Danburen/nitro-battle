@@ -1,5 +1,5 @@
 import { t } from "../../i18n/index.ts";
-import { LCGRandom } from "../../utils/LCGRandom.ts";
+import { LCGRandom } from "../../common/random/LCGRandom.ts";
 import type { GameState } from "../types/state.ts";
 import type { GameSettings } from "../../types/settings.ts";
 import { createRequestCooldown } from "../requests.ts";
@@ -49,8 +49,9 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
         states,
         nations,
         armies: new Map(),
-        armyAt: Array.from({ length: graph.sites.length }, () => null),
+        battles: [],
         construction: [],
+        unitOrders: [],
         supply: null,
         supplyDirty: true,
         day: 1,
@@ -76,8 +77,10 @@ export function* buildWorld(settings: GameSettings): Generator<WorldBuildStage, 
         log: [],
         winner: null,
         nextArmyId: 1,
+        nextBattleId: 1,
         nextRegimentId: 1,
         nextConstructionId: 1,
+        nextUnitOrderId: 1,
         stats: { battles: 0, captures: 0, recruited: 0, losses: 0 },
     };
     initializeWorld(state, rand);

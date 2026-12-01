@@ -1,7 +1,7 @@
 import type { GameState } from "../game/types/state.ts";
 import type { Nation } from "../game/types/entities.ts";
 import { t } from "../i18n/index.ts";
-import { escapeHtml } from "./text.ts";
+import { escapeHtml } from "../common/text/text.ts";
 
 /**
  * Procedural flags in the Stellaris tradition: a nation colour plus one

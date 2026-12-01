@@ -6,12 +6,6 @@
     color: var(--site-muted);
 }
 
-.objective-text {
-    margin: 0 0 calc(8px * var(--site-space, 1));
-    font-size: calc(11px * var(--site-type, 1));
-    color: var(--site-muted);
-}
-
 .nation-dot {
     flex: none;
     width: 10px;
@@ -212,4 +206,3 @@
     border-radius: inherit;
     background: var(--vc, var(--site-accent));
 }
-

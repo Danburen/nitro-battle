@@ -228,10 +228,3 @@
     font-size: calc(11px * var(--site-type, 1));
     color: var(--site-muted);
 }
-
-.mode-actions {
-    display: flex;
-    gap: 6px;
-}
-
-

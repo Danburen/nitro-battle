@@ -6,6 +6,9 @@
 
 import { t } from "../i18n/index.ts";
 import type { AITendencyId } from "../game/ai/types.ts";
+import type { RandomMode } from "../common/random/types.ts";
+
+export type { RandomMode } from "../common/random/types.ts";
 
 export type MapSizeId = "small" | "standard" | "large";
 
@@ -52,4 +55,6 @@ export interface GameSettings {
     readonly balanceNations?: boolean;
     /** Player temperament at setup; generated nations still get a seeded deck. */
     readonly playerTendency?: AITendencyId;
+    /** Runtime gameplay randomness. Map generation is always seeded regardless of this value. */
+    readonly randomMode?: RandomMode;
 }

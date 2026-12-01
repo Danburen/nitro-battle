@@ -1,4 +1,4 @@
-/* Compact labelled rail immediately left of the minimap (MINI_W = 172, right gutter = 16). */
+/* Compact labelled rail immediately left of the world atlas (ATLAS_W = 172, right gutter = 16). */
 .map-layers {
     --mini-gutter: 196px;
     position: absolute;

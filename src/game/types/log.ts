@@ -4,7 +4,7 @@ export type LogTone = "info" | "combat" | "capture" | "econ" | "diplo" | "system
 
 export type BattleOutcome = "ongoing" | "repelled" | "captured";
 
-/** One resolved province battle, attached to the capture log entry. */
+/** One resolved state battle, attached to the capture log entry. */
 export interface BattleReport {
     readonly attacker: number;
     readonly defender: number;

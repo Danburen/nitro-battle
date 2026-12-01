@@ -1,12 +1,11 @@
-import { provinceResourceOutput } from "../game/economy.ts";
 import { RESOURCE_DEPOSIT_MAX_LEVEL } from "../game/types/economy.ts";
-import type { GameState } from "../game/types/state.ts";
 import type { Province } from "../game/types/entities.ts";
 
-/** Legend colours shared by the resource map, markers and settings note. */
+/** Legend colours shared by the resource map mode and its markers. */
 export const RESOURCE_MAP_COLORS = {
     raw: "#c9a227",
     food: "#8fd46a",
+    mixed: "#b7c94d",
 } as const;
 
 export interface ResourceTint {
@@ -14,14 +13,16 @@ export interface ResourceTint {
     readonly alpha: number;
 }
 
-/** Province fill for the resource colour mode; minerals dominate, farms stay a soft green. */
-export function resourceTint(state: GameState, province: Province): ResourceTint {
-    const { food, farmFood } = provinceResourceOutput(state, province);
-    const rawLevel = province.deposits.raw;
-    if (rawLevel > 0) {
-        const strength = Math.min(1, rawLevel / RESOURCE_DEPOSIT_MAX_LEVEL);
-        return { color: RESOURCE_MAP_COLORS.raw, alpha: 0.42 + 0.26 * strength };
-    }
-    // Every province grows some food; only state centers with farms stand out.
-    return { color: RESOURCE_MAP_COLORS.food, alpha: Math.min(0.34, 0.14 + (food + farmFood) * 0.035) };
+/**
+ * Province fill for the resource map mode. A province with neither deposit
+ * keeps its terrain colours; one with both gets the mixed tone.
+ */
+export function resourceTint(province: Province): ResourceTint | null {
+    const { raw, food } = province.deposits;
+    if (raw <= 0 && food <= 0) return null;
+    const color = raw > 0 && food > 0
+        ? RESOURCE_MAP_COLORS.mixed
+        : raw > 0 ? RESOURCE_MAP_COLORS.raw : RESOURCE_MAP_COLORS.food;
+    const strength = Math.min(1, (raw + food) / (RESOURCE_DEPOSIT_MAX_LEVEL * 2));
+    return { color, alpha: 0.32 + 0.3 * strength };
 }

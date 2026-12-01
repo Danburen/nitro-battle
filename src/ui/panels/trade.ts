@@ -17,13 +17,13 @@ import type { TradeCadence, TradeKind, TradeOffer, TradeResource, TradeTransfer 
 import {
     compactNumber, escapeGameText, escapeHtml, game, gameText, html, iconMaskStyle,
     signedCompact,
-} from "../text.ts";
-import { tooltipAttrs } from "../tooltip.ts";
+} from "../../common/text/text.ts";
+import { tooltipAttrs } from "../../common/dom/tooltip.ts";
 import type { UIDispatchData } from "../context.ts";
 import { panelHead, PanelShell, richHelpButton } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
-import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../view.ts";
+import { gameHtml, renderUiView, scopedTexts, trustedParts } from "../../common/dom/view.ts";
 import {
     TRADE_KIND_LABEL, cadenceLabel, cadenceToken, proposalCooldownTip,
     resourceNames, tradeResourceLabel, tradeResourceOption, tradeStatusTooltipAttrs,
@@ -176,8 +176,8 @@ function routeSideHtml(
         // accessible node so a11y/DOM-tree readers keep the pair on one line.
         const accessible = visibility.mode === "exact"
             ? ""
-            : `role="img" aria-label="${escapeHtml(`${resourceLabel} · ${visibility.label}`)}"`;
-        const tip = tooltipAttrs(`${resourceLabel} · ${visibility.label}`, visibility.reason);
+            : `role="img" aria-label="${escapeHtml(`${resourceLabel}，${visibility.label}`)}"`;
+        const tip = tooltipAttrs(`${resourceLabel}，${visibility.label}`, visibility.reason);
         const parts = trustedParts({ accessible, tip, value });
         return html`<span class="trade-route-token" ${parts.accessible} ${parts.tip}>${parts.value}</span>`;
     }).join("");
@@ -589,7 +589,7 @@ export class TradePanel {
                 : tradeStatusTooltipAttrs(treaty, tendency, decision, text.confirmTip),
         });
         const header = html`<div class="diplo-menu-head">
-            <span class="trade-menu-title">${view.kindLabel} · ${view.targetName}${parts.help}</span>
+            <span class="trade-menu-title">${view.kindLabel}，${view.targetName}${parts.help}</span>
             <button type="button" class="diplo-menu-x" data-builder-close aria-label="${text.builderClose}">×</button>
         </div>
         <div class="trade-builder-route">

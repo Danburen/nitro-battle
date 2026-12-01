@@ -1,10 +1,8 @@
 /** National stability: drift toward a war/occupation/food target, and its economic effects. */
 import {
     OCCUPIED_POP_FACTOR,
-    STABILITY_ADMIN_BONUS, STABILITY_ADMIN_CAP, STABILITY_BASE, STABILITY_FOOD_SHORTAGE,
-    STABILITY_FOOD_SURPLUS, STABILITY_OCCUPIED_CAP, STABILITY_OCCUPIED_PENALTY,
     STABILITY_POLITICS_BASE, STABILITY_POLITICS_RANGE, STABILITY_PRODUCTION_BASE,
-    STABILITY_PRODUCTION_RANGE, STABILITY_WAR_PENALTY, START_STABILITY,
+    STABILITY_PRODUCTION_RANGE, START_STABILITY,
 } from "./types/economy.ts";
 import type { GameState } from "./types/state.ts";
 import type { Nation, Province } from "./types/entities.ts";
@@ -45,14 +43,6 @@ export function warCount(state: GameState, nationId: number): number {
         if (row[target.id] === true) count++;
     }
     return count;
-}
-
-export function targetStability(inputs: StabilityInputs): number {
-    const admin = Math.min(STABILITY_ADMIN_CAP, STABILITY_ADMIN_BONUS * inputs.admin);
-    const occupied = Math.min(STABILITY_OCCUPIED_CAP, STABILITY_OCCUPIED_PENALTY * inputs.occupiedProvinces);
-    const food = inputs.food < 0 ? -STABILITY_FOOD_SHORTAGE : inputs.food > 0 ? STABILITY_FOOD_SURPLUS : 0;
-    return Math.max(0, Math.min(100,
-        STABILITY_BASE + admin - STABILITY_WAR_PENALTY * inputs.wars + inputs.conscription - occupied + food));
 }
 
 /** Production multiplier for funds/industry/raw/food. */

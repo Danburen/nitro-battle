@@ -16,14 +16,16 @@ export type { ConstructionAreaOverlay, ConstructionOverlay } from "./constructio
 export type { ColorMode, MapMode, NationHighlight } from "./types.ts";
 
 // Rendering tooling, split by responsibility for reuse and testing.
-export { addWrappedPolygonPath, drawEdges, pushRim, stateBoundary } from "./geometry.ts";
+export { addWrappedPolygonPath, drawEdges, stateBoundary } from "./geometry.ts";
 export {
+    drawClaimCoreLand,
     drawClaimFocus,
     drawClaimLand,
     drawClaimablePulse,
     drawConstructionLand,
     drawNationHighlight,
     drawPulseRegion,
+    drawWarStripes,
 } from "./overlays.ts";
 export {
     drawCityMarker,

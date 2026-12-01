@@ -1,8 +1,6 @@
 import type { Vec2 } from "../game/terrain/voronoi/index.ts";
 import { drawWrappedLine } from "./terrainDrawing.ts";
 import type { GameState } from "../game/types/state.ts";
-import { NEUTRAL, NEUTRAL_COLOR } from "../game/types/world.ts";
-import { nationDisplayColor } from "../game/access.ts";
 import type { MapMode } from "./types.ts";
 
 /** Add every periodic copy of a cell polygon that can touch the viewport. */
@@ -35,37 +33,6 @@ export function addWrappedPolygonPath(
     }
 }
 
-/** Offset a border edge toward one side's interior so the rim stays inside that nation. */
-export function pushRim(
-    rims: Map<string, [Vec2, Vec2][]>,
-    owner: number,
-    cell: { bounded: boolean; centroid: Vec2 },
-    a: Vec2,
-    b: Vec2,
-    state: GameState,
-): void {
-    if (owner === NEUTRAL || !cell.bounded) return;
-    const mx = (a.x + b.x) / 2;
-    const my = (a.y + b.y) / 2;
-    let nx = -(b.y - a.y);
-    let ny = b.x - a.x;
-    const len = Math.hypot(nx, ny) || 1;
-    nx /= len;
-    ny /= len;
-    if ((cell.centroid.x - mx) * nx + (cell.centroid.y - my) * ny < 0) {
-        nx = -nx;
-        ny = -ny;
-    }
-    const inset = 3.2;
-    const color = nationDisplayColor(state, owner);
-    const list = rims.get(color) ?? [];
-    list.push([
-        { x: a.x + nx * inset, y: a.y + ny * inset },
-        { x: b.x + nx * inset, y: b.y + ny * inset },
-    ]);
-    rims.set(color, list);
-}
-
 /** Outer boundary edges of a state: province edges whose neighbor lies outside the state. */
 export function stateBoundary(stateId: number, state: GameState): [Vec2, Vec2][] {
     const { graph, terrain, states } = state;
@@ -90,7 +57,6 @@ export function drawEdges(
     state: GameState,
     sites: Iterable<number>,
     mapMode: MapMode,
-    rimOn: boolean,
 ): void {
     const { graph, terrain, provinces } = state;
     const { width, height } = graph.domain;
@@ -99,8 +65,7 @@ export function drawEdges(
     const hairlines: [Vec2, Vec2][] = [];
     const coasts: [Vec2, Vec2][] = [];
     const stateLines: [Vec2, Vec2][] = [];
-    const borders = new Map<string, [Vec2, Vec2][]>();
-    const rims = new Map<string, [Vec2, Vec2][]>();
+    const borders: [Vec2, Vec2][] = [];
 
     for (const site of sites) {
         const cell = graph.cells[site];
@@ -121,18 +86,10 @@ export function drawEdges(
             if (landA !== landB) {
                 coasts.push([a, b]);
             } else if (landA && province.owner !== other.owner) {
-                const owner = province.owner !== NEUTRAL ? province.owner : other.owner;
-                const color = owner === NEUTRAL ? NEUTRAL_COLOR : nationDisplayColor(state, owner);
-                const list = borders.get(color) ?? [];
-                list.push([a, b]);
-                borders.set(color, list);
-                if (rimOn) {
-                    pushRim(rims, province.owner, cell, a, b, state);
-                    pushRim(rims, other.owner, graph.cells[neighbor], a, b, state);
-                }
+                borders.push([a, b]);
             } else if (landA && province.stateId !== other.stateId) {
                 stateLines.push([a, b]);
-            } else if (mapMode === "province") {
+            } else if (mapMode === "province" || mapMode === "resource") {
                 hairlines.push([a, b]);
             }
         }
@@ -158,26 +115,10 @@ export function drawEdges(
     for (const [a, b] of stateLines) drawWrappedLine(ctx, a, b, width, height, true, true, false);
     ctx.stroke();
 
-    // Gradient zoomed-in: nation-color rim inset inside each national border.
-    if (rimOn) {
-        ctx.save();
-        ctx.globalAlpha = 0.5;
-        ctx.lineWidth = 4.5;
-        for (const [color, segments] of rims) {
-            ctx.strokeStyle = color;
-            ctx.beginPath();
-            for (const [a, b] of segments) drawWrappedLine(ctx, a, b, width, height, true, true, false);
-            ctx.stroke();
-        }
-        ctx.restore();
-    }
-
     // Nation borders: one unified dark line, deeper than province/state lines.
     ctx.strokeStyle = "rgba(13, 17, 23, 0.92)";
     ctx.lineWidth = stateMode ? 3.2 : 2.2;
     ctx.beginPath();
-    for (const segments of borders.values()) {
-        for (const [a, b] of segments) drawWrappedLine(ctx, a, b, width, height, true, true, false);
-    }
+    for (const [a, b] of borders) drawWrappedLine(ctx, a, b, width, height, true, true, false);
     ctx.stroke();
 }

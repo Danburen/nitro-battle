@@ -1,6 +1,6 @@
 import { periodicNoise2D } from "./noise.ts";
 import type { Domain, Vec2, VoronoiGraph } from "./voronoi/index.ts";
-import {clamp01, pMod} from "../../utils/math.ts";
+import {clamp01, pMod} from "../../common/math/math.ts";
 
 /** Biome codes. A const object keeps this erasable (the project forbids enums). */
 export const Biome = {

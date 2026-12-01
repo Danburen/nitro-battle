@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GameEngine } from "../game/engine.ts";
 import {
-    CLAIM_COST, DIPLOMATIC_PROFILES, TRUCE_DAYS, advanceDiplomacy, aiWarTarget,
+    CLAIM_COST, DIPLOMATIC_PROFILES, TRUCE_DAYS, advanceDiplomacy, aiWarTarget, claimCostOf,
     canClaimState, canCancelStateClaim, canDeclareWar, canPrepareDiplomaticAction, cancelDiplomaticAction,
     cancelClaim, claimState, claimableStateIds, hasStateClaim, isAtWar, makePeace,
     prepareDiplomaticAction, runAIDiplomacy, setWar, startWar, stateSummary, tickDiplomaticUpkeep, truceDays,
@@ -181,7 +181,7 @@ test("conquest pays for claim and preparation, waits, snapshots legal targets an
     assert.equal(state.warSince[0][target], 5);
     assert.equal(state.diplomaticActions.length, 0);
     assert.deepEqual(state.wars, [{ aggressor: 0, defender: target, goal: "conquest", stateId: region.id,
-        targetSites: [...targets].sort((a, b) => a - b), startedDay: 5 }]);
+        startedDay: 5 }]);
     assert.ok(hasStateClaim(state, 0, region.id));
     assert.deepEqual(state.provinces.map((p) => [p.owner, p.legalOwner, p.coreNation]), ownership);
     assert.deepEqual(events, ["war", "state"]);
@@ -328,9 +328,7 @@ test("annexation needs no claim but requires a neighbor, 35 PP and eight full da
     state.day = 8;
     assert.equal(startWar(core, 0, target), false);
     state.day = 9;
-    const territory = state.provinces.filter((p) => p.legalOwner === target).map((p) => p.site);
     assert.ok(startWar(core, 0, target));
-    assert.deepEqual(state.wars[0].targetSites, territory);
     assert.equal(state.wars[0].goal, "annex");
     assert.equal(state.wars[0].stateId, null);
     assert.equal(state.claims.length, 0);
@@ -343,13 +341,14 @@ test("AI cannot declare directly or prepare without PP; a bare claim budget buys
     state.day = 8;
     const target = aiWarTarget(state, 1);
     assert.notEqual(target, null);
+    const claimCost = claimCostOf(state, 1);
     state.nations[1].politicalPower = 0;
     assert.equal(startWar(core, 1, target!), false);
     runAIDiplomacy(core, 1);
     assert.equal(state.wars.length, 0);
     assert.equal(state.diplomaticActions.length, 0);
     assert.equal(state.claims.length, 0);
-    state.nations[1].politicalPower = CLAIM_COST;
+    state.nations[1].politicalPower = claimCost;
     runAIDiplomacy(core, 1);
     assert.equal(state.wars.length, 0);
     assert.equal(state.diplomaticActions.length, 0);
@@ -367,7 +366,7 @@ for (const kind of ["conquest", "annex"] as const) {
         const nation = kind === "conquest" ? 1 : 2;
         strengthen(core, nation);
         state.day = 8;
-        const budget = DIPLOMATIC_PROFILES[kind].cost + (kind === "conquest" ? CLAIM_COST : 0);
+        const budget = DIPLOMATIC_PROFILES[kind].cost + (kind === "conquest" ? claimCostOf(state, nation) : 0);
         state.nations[nation].politicalPower = budget;
         runAIDiplomacy(core, nation);
         const action = state.diplomaticActions.find((a) => a.nation === nation && a.kind === kind);
@@ -424,7 +423,9 @@ test("white peace delegates territorial restoration and AI enforces achieved con
     assert.ok(prepareDiplomaticAction(core, 1, "conquest", target, region.id));
     core.state.day = core.state.diplomaticActions[0].readyDay;
     assert.ok(startWar(core, 1, target));
-    for (const site of core.state.wars[0].targetSites) core.state.provinces[site].owner = 1;
+    for (const province of core.state.provinces) {
+        if (province.legalOwner === target) province.owner = 1;
+    }
     core.state.day += 10;
     runAIDiplomacy(core, 1);
     assert.equal(isAtWar(core.state, 1, target), false);

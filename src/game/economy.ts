@@ -1,14 +1,12 @@
 import { BUILDING_PROFILES, INFRASTRUCTURE_MAX, STATE_BUILDING_KINDS, PROVINCE_BUILDING_KINDS } from "./types/building.ts";
 import {
-    DEPOSIT_YIELD_PER_LEVEL, ELIGIBLE_PER_POP, FACTORY_PROD_FUNDS, FACTORY_PROD_INDUSTRY, FOOD_PER_FARM,
-    FOOD_PER_POPULATION, FOOD_PER_PROVINCE,
+    DEPOSIT_YIELD_PER_LEVEL, ELIGIBLE_PER_POP, FACTORY_PROD_FUNDS, FACTORY_PROD_INDUSTRY, FOOD_DEPOSIT_YIELD_PER_LEVEL,
+    FOOD_PER_FARM, FOOD_PER_POPULATION,
     FOOD_SHORTAGE_POPULATION_GROWTH_FACTOR, FOOD_SURPLUS_GROWTH_BONUS, FOOD_SURPLUS_RATIO, INDUSTRY_BASE_CAP,
-    INDUSTRY_CAP_PER_CITY, MANPOWER_INTAKE_RATE, OCCUPATION_BASE_GROWTH, OCCUPATION_FACTOR_MIN,
+    INDUSTRY_CAP_PER_CITY, MANPOWER_INTAKE_RATE, OCCUPATION_BASE_GROWTH,
     POPULATION_GROWTH_BASE, POPULATION_GROWTH_FOOD_RATIO, POPULATION_MAX, PP_CAP,
-    RAW_PER_PROD_FACTORY, RAW_SHORTAGE_INDUSTRY_FACTOR, RESOURCE_CAPS,
-    RESOURCE_INFRASTRUCTURE_BASE, RESOURCE_INFRASTRUCTURE_PER_LEVEL,
-    SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL, SUPPLY_RANGE_CAPITAL,
-    SUPPLY_RANGE_CITY, SUPPLY_RANGE_CENTER,
+    RAW_PER_PROD_FACTORY, RAW_SHORTAGE_INDUSTRY_FACTOR, RESOURCE_CAPS, STABILITY_BASE,
+    SUPPLY_RANGE_CAPITAL, SUPPLY_RANGE_CITY,
 } from "./types/economy.ts";
 import { NEUTRAL } from "./types/world.ts";
 import { effectsOf } from "./ai/tendencies.ts";
@@ -18,46 +16,28 @@ import type { GameState } from "./types/state.ts";
 import type { Nation, Province, StateRegion } from "./types/entities.ts";
 import type { PolicyModifiers } from "./types/policy.ts";
 import { conscriptionProfile, policyModifiers } from "./policy.ts";
-import {
-    populationIdentity, stabilityManpower, stabilityPolitics, stabilityOf, stabilityProduction,
-    targetStability, warCount,
-} from "./stability.ts";
+import { populationIdentity, stabilityOf, stabilityPolitics, stabilityProduction, warCount } from "./stability.ts";
 import type { StabilityInputs, StabilitySnapshot } from "./stability.ts";
+import {
+    clampInfrastructure, infrastructureBuildMultiplier, infrastructureLevel, infrastructureMoveMultiplier,
+    infrastructureOutputMultiplier, infrastructureSupplyBonus, resourceYieldMultiplier,
+} from "./common/infrastructure.ts";
+import { occupationFactor } from "./common/occupation.ts";
+import { applyModifiers } from "./modifiers/index.ts";
+import type { ModifierContext, ModifierTraces } from "./modifiers/index.ts";
 
-export function occupationFactor(province: Province, nationId: number): number {
-    if (province.owner !== nationId) return 0;
-    if (province.coreNation === nationId) return 1;
-    return OCCUPATION_FACTOR_MIN + (1 - OCCUPATION_FACTOR_MIN) * (province.occupation / 100);
-}
-
-function clampInfrastructure(level: number): number {
-    return Number.isFinite(level) ? Math.max(0, Math.min(INFRASTRUCTURE_MAX, Math.floor(level))) : 0;
-}
-
-/** Occupied outlying provinces cannot borrow the center owner's roads. */
-export function infrastructureLevel(state: GameState, site: number): number {
-    const province = state.provinces[site];
-    const region = province && state.states[province.stateId];
-    if (!region || province.owner === NEUTRAL || state.provinces[region.center].owner !== province.owner) return 0;
-    return clampInfrastructure(region.infrastructure);
-}
-
-export function infrastructureOutputMultiplier(level: number): number {
-    return 0.8 + 0.05 * clampInfrastructure(level);
-}
-
-/** Resource-chain curve: 60% baseline, +10% per infrastructure level. */
-export function resourceYieldMultiplier(level: number): number {
-    return RESOURCE_INFRASTRUCTURE_BASE + RESOURCE_INFRASTRUCTURE_PER_LEVEL * clampInfrastructure(level);
-}
+export {
+    clampInfrastructure, infrastructureBuildMultiplier, infrastructureLevel, infrastructureMoveMultiplier,
+    infrastructureOutputMultiplier, infrastructureSupplyBonus, occupationFactor, resourceYieldMultiplier,
+};
 
 /** One province's daily resource contribution, before any global policy multiplier. */
 export interface ProvinceResourceOutput {
     /** Mine output from this province's raw deposit. */
     raw: number;
-    /** Baseline food from owning this province. */
+    /** Crop output from this province's food deposit. */
     food: number;
-    /** Farm food when this province is an occupied/owned state center with farms. */
+    /** Food from a farm built in this province. */
     farmFood: number;
     /** Effective state infrastructure used by the mines. */
     infrastructure: number;
@@ -75,17 +55,13 @@ export function provinceResourceOutput(state: GameState, province: Province, nat
     const occupation = occupationFactor(province, nationId);
     const yieldMult = resourceYieldMultiplier(infrastructure);
     const raw = province.deposits.raw * DEPOSIT_YIELD_PER_LEVEL * yieldMult * occupation;
-    const food = FOOD_PER_PROVINCE * occupation;
+    const food = province.deposits.food * FOOD_DEPOSIT_YIELD_PER_LEVEL * yieldMult * occupation;
     let farmFood = 0;
-    const region = state.states[province.stateId];
-    if (province.owner !== NEUTRAL && region && region.center === province.site) {
-        const farms = buildingCount(region, "farm");
-        if (farms > 0) {
-            const nation = state.nations[nationId];
-            const occupiedMult = province.coreNation === nationId || !nation
-                ? 1 : policyModifiers(nation, state.day).occupiedIncomeMult;
-            farmFood = farms * FOOD_PER_FARM * yieldMult * occupation * occupiedMult;
-        }
+    if (province.owner !== NEUTRAL && province.buildings.includes("farm")) {
+        const nation = state.nations[nationId];
+        const occupiedMult = province.coreNation === nationId || !nation
+            ? 1 : policyModifiers(nation, state.day).occupiedIncomeMult;
+        farmFood = FOOD_PER_FARM * yieldMult * occupation * occupiedMult;
     }
     return { raw, food, farmFood, infrastructure, occupation };
 }
@@ -98,22 +74,26 @@ export function provinceFundsIncome(province: Province): number {
     return province.income * (province.isCity ? 1 : RURAL_INCOME_FACTOR);
 }
 
-export function infrastructureBuildMultiplier(level: number): number {
-    return 0.8 + 0.05 * clampInfrastructure(level);
-}
-
-export function infrastructureMoveMultiplier(level: number): number {
-    return 1 - 0.05 * clampInfrastructure(level);
-}
-
-export function infrastructureSupplyBonus(level: number): number {
-    return SUPPLY_INFRASTRUCTURE_BONUS_PER_LEVEL * clampInfrastructure(level);
-}
-
 export function buildingCount(region: StateRegion, kind: StateBuildingKind): number {
-    if (kind === "factory") return region.factories;
     if (kind === "infrastructure") return region.infrastructure;
     return region.buildings.filter((entry) => entry === kind).length;
+}
+
+/** Farms and factories share one slot pool: province count plus the state infrastructure level. */
+export function stateBuildingSlots(region: StateRegion): number {
+    return region.provinces.length + region.infrastructure;
+}
+
+export function provinceSlotUsage(state: GameState, province: Province) {
+    const region = state.states[province.stateId];
+    if (!region) return { used: 0, limit: 0 };
+    let used = 0;
+    for (const site of region.provinces) {
+        if (state.provinces[site].buildings.some((kind) => kind === "farm" || kind === "factory")) used++;
+    }
+    used += state.construction.filter((order) =>
+        region.provinces.includes(order.site) && (order.kind === "farm" || order.kind === "factory")).length;
+    return { used, limit: stateBuildingSlots(region) };
 }
 
 export function stateBuildingCapacity(state: GameState, region: StateRegion, kind: StateBuildingKind) {
@@ -127,11 +107,6 @@ export function provinceBuildingCapacity(state: GameState, province: Province, k
     const built = province.buildings.includes(kind) ? 1 : 0;
     const pending = state.construction.filter((order) => order.site === province.site && order.kind === kind).length;
     return { built, pending, used: built + pending, limit: 1 };
-}
-
-/** Forts affect only the local garrison, never field-army terrain defense. */
-export function provinceDefense(_state: GameState, province: Province): number {
-    return province.defense;
 }
 
 export interface FactoryTotals {
@@ -312,6 +287,8 @@ function economyTotals(state: GameState, nationId: number): EconomyTotals {
         if (province.coreNation !== nationId) occupiedProvinces++;
         const resource = provinceResourceOutput(state, province, nationId);
         foodProvinces += resource.food;
+        foodFarms += resource.farmFood;
+        if (province.buildings.includes("farm")) farmFunds += 2 * factor * occupiedMult;
         rawGross += resource.raw;
     }
 
@@ -320,17 +297,14 @@ function economyTotals(state: GameState, nationId: number): EconomyTotals {
         if (center.owner !== nationId || center.owner === NEUTRAL) continue;
         const factor = occupationFactor(center, nationId);
         const occupiedMult = center.coreNation === nationId ? 1 : mods.occupiedIncomeMult;
-        const farms = buildingCount(region, "farm");
         const infra = infrastructureLevel(state, region.center);
         const output = infrastructureOutputMultiplier(infra);
         const production = region.prodFactories * output;
         const baseline = region.prodFactories;
-        farmFunds += farms * 2 * factor * occupiedMult;
         factoryFunds += baseline * FACTORY_PROD_FUNDS * factor * occupiedMult;
         infrastructureFunds += (production - baseline) * FACTORY_PROD_FUNDS * factor * occupiedMult;
         industryFactory += baseline * FACTORY_PROD_INDUSTRY * factor;
         industryInfrastructure += (production - baseline) * FACTORY_PROD_INDUSTRY * factor;
-        foodFarms += provinceResourceOutput(state, center, nationId).farmFood;
         rawFactoryUse += baseline * RAW_PER_PROD_FACTORY * factor;
         if (region.buildings.includes("admin") && (center.coreNation === nationId || center.occupation >= 50)) adminActive++;
     }
@@ -339,7 +313,7 @@ function economyTotals(state: GameState, nationId: number): EconomyTotals {
     let foodArmyUse = 0;
     let industryArmyUse = 0;
     for (const army of state.armies.values()) {
-        if (army.nation !== nationId) continue;
+        if (army.nation !== nationId || army.boundState !== undefined) continue;
         for (const regiment of army.regiments) {
             const profile = UNIT_PROFILES[regiment.kind];
             upkeep += profile.upkeep;
@@ -388,6 +362,8 @@ export interface ResourceChain {
     industryFactor: number;
     /** Site -> daily population change for core provinces of this nation. */
     populationGrowth: Map<number, number>;
+    /** The exact traces folded into every rate above; the UI renders these lines. */
+    modifiers: ModifierTraces;
 }
 
 function shortage(available: number, demand: number): boolean {
@@ -397,7 +373,6 @@ function shortage(available: number, demand: number): boolean {
 export function resourceChain(state: GameState, nationId: number): ResourceChain {
     const totals = economyTotals(state, nationId);
     const nation = state.nations[nationId];
-    const tendency = effectsOf(nation?.tendency);
 
     const rawConsumption = totals.rawFactoryUse;
     const foodConsumption = FOOD_PER_POPULATION * totals.totalPopulation + totals.foodArmyUse;
@@ -407,15 +382,11 @@ export function resourceChain(state: GameState, nationId: number): ResourceChain
     const foodShort = shortage(nation.food + totals.foodGross, foodConsumption);
 
     const conscription = conscriptionProfile(nation, state.day);
-    const economyFactor = stabilityProduction(nation);
-    const ppFactor = stabilityPolitics(nation);
-    const recruitFactor = stabilityManpower(nation);
-    const rawGross = totals.rawGross * economyFactor;
-    const foodGross = totals.foodGross * economyFactor;
-    const rawNet = rawGross - rawConsumption;
-    const foodNet = foodGross - foodConsumption;
-    const surplus = !foodShort && foodNet > totals.foodGross * FOOD_SURPLUS_RATIO;
-    const surplusBonus = surplus ? FOOD_SURPLUS_GROWTH_BONUS : 0;
+    // Only the food stance needs a preview; the published numbers below all
+    // come from the registered traces, so rules and hover lines cannot drift.
+    const previewFactor = stabilityProduction(nation);
+    const foodNetPreview = totals.foodGross * previewFactor - foodConsumption;
+    const surplus = !foodShort && foodNetPreview > totals.foodGross * FOOD_SURPLUS_RATIO;
 
     const stabilityInputs: StabilityInputs = {
         admin: totals.adminActive,
@@ -424,8 +395,43 @@ export function resourceChain(state: GameState, nationId: number): ResourceChain
         occupiedProvinces: totals.occupiedProvinces,
         food: foodShort ? -1 : surplus ? 1 : 0,
     };
+    const foodRatio = totals.foodGross > 0 ? Math.max(0, foodNetPreview) / totals.foodGross : 0;
+    const ctx: ModifierContext = {
+        state, nationId, stabilityInputs,
+        rawShortage: rawShort, foodShortage: foodShort, foodSurplus: surplus,
+        foodFactor: Math.max(0, Math.min(1, foodRatio / POPULATION_GROWTH_FOOD_RATIO)),
+    };
+
+    const modifiers: ModifierTraces = {
+        raw: applyModifiers("raw", totals.rawGross, ctx),
+        food: applyModifiers("food", totals.foodGross, ctx),
+        funds: applyModifiers(
+            "funds",
+            totals.provinceIncome + totals.farmFunds + totals.factoryFunds + totals.infrastructureFunds,
+            ctx,
+        ),
+        industry: applyModifiers(
+            "industry",
+            totals.industryCities + totals.industryFactory + totals.industryInfrastructure,
+            ctx,
+        ),
+        manpowerCap: applyModifiers("manpowerCap", totals.eligiblePopulation * ELIGIBLE_PER_POP, ctx),
+        politicalPower: applyModifiers("politicalPower", 2 + totals.adminActive, ctx),
+        populationGrowth: applyModifiers("populationGrowth", POPULATION_GROWTH_BASE, ctx),
+        stabilityTarget: applyModifiers("stabilityTarget", STABILITY_BASE, ctx),
+    };
+    modifiers.manpower = applyModifiers(
+        "manpower", (modifiers.manpowerCap?.value ?? 0) * MANPOWER_INTAKE_RATE, ctx,
+    );
+
+    const rawGross = modifiers.raw?.value ?? 0;
+    const foodGross = modifiers.food?.value ?? 0;
+    const rawNet = rawGross - rawConsumption;
+    const foodNet = foodGross - foodConsumption;
+    const surplusBonus = surplus ? FOOD_SURPLUS_GROWTH_BONUS : 0;
     const stability: StabilitySnapshot = {
-        ...stabilityInputs, value: stabilityOf(nation), target: targetStability(stabilityInputs),
+        ...stabilityInputs, value: stabilityOf(nation),
+        target: Math.max(0, Math.min(100, modifiers.stabilityTarget?.value ?? STABILITY_BASE)),
     };
 
     const raw: ResourceFlow = {
@@ -440,33 +446,26 @@ export function resourceChain(state: GameState, nationId: number): ResourceChain
 
     const industryFactor = raw.shortage ? raw.factor : 1;
     const populationGrowth = new Map<number, number>();
-    // Population growth follows the food margin; food shortage keeps growth at 10% of normal.
-    const foodRatio = totals.foodGross > 0 ? Math.max(0, foodNet) / totals.foodGross : 0;
-    const foodFactor = Math.max(0, Math.min(1, foodRatio / POPULATION_GROWTH_FOOD_RATIO));
-    const shortageMult = foodShort ? FOOD_SHORTAGE_POPULATION_GROWTH_FACTOR : 1;
-    const growth = POPULATION_GROWTH_BASE * (1 + surplusBonus) * totals.mods.growthMult * foodFactor * shortageMult;
+    const growth = modifiers.populationGrowth?.value ?? 0;
     for (const province of state.provinces) {
         if (province.owner !== nationId || province.coreNation !== nationId) continue;
         if (province.population < POPULATION_MAX && growth > 0) populationGrowth.set(province.site, growth);
     }
 
-    const fundsGross = (totals.provinceIncome + totals.farmFunds + totals.factoryFunds
-        + totals.infrastructureFunds) * totals.mods.fundsMult * tendency.fundsMult * economyFactor;
-    const manpowerCap = totals.eligiblePopulation * conscription.share * tendency.recruitShareMult * ELIGIBLE_PER_POP;
-    const manpower = nation.stability === undefined
-        ? 0 : manpowerCap * MANPOWER_INTAKE_RATE * recruitFactor * totals.mods.manpowerMult;
-    const industry = (totals.industryCities + totals.industryFactory
-        + totals.industryInfrastructure) * totals.mods.industryMult * economyFactor;
+    const fundsGross = modifiers.funds?.value ?? 0;
+    const manpowerCap = modifiers.manpowerCap?.value ?? 0;
+    const manpower = nation.stability === undefined ? 0 : (modifiers.manpower?.value ?? 0);
+    const industry = modifiers.industry?.value ?? 0;
     const rates: ResourceRates = {
         fundsGross, upkeep: totals.upkeep, fundsNet: fundsGross - totals.upkeep, manpower, industry,
         industryFactor, industryNet: industry * industryFactor - totals.industryArmyUse,
         raw: rawNet, food: foodNet,
-        politicalPower: (2 + totals.adminActive + totals.mods.ppModifier + tendency.ppDelta) * ppFactor,
+        politicalPower: modifiers.politicalPower?.value ?? 0,
         manpowerCap,
         industryCap: INDUSTRY_BASE_CAP + INDUSTRY_CAP_PER_CITY * totals.effectiveCities,
     };
 
-    return { totals, rates, raw, food, stability, industryFactor, populationGrowth };
+    return { totals, rates, raw, food, stability, industryFactor, populationGrowth, modifiers };
 }
 
 export function resourceRates(state: GameState, nationId: number): ResourceRates {
@@ -498,6 +497,8 @@ export interface ResourceBreakdown {
         industryFactor: number;
         industryArmyUse: number;
     };
+    /** Same traces the rates were folded from; displayed instead of hand-written rows. */
+    modifiers: ModifierTraces;
 }
 
 export function resourceBreakdown(state: GameState, nationId: number): ResourceBreakdown {
@@ -550,6 +551,7 @@ export function resourceBreakdown(state: GameState, nationId: number): ResourceB
             industryFactor: chain.industryFactor,
             industryArmyUse: totals.industryArmyUse,
         },
+        modifiers: chain.modifiers,
     };
 }
 
@@ -585,6 +587,13 @@ export function canBuildProvince(state: GameState, nationId: number, site: numbe
     if (province.owner !== nationId || !state.terrain.passable[site]) return false;
     const { used, limit } = provinceBuildingCapacity(state, province, kind);
     if (used >= limit) return false;
+    // One farm or factory per province, drawing from the state's shared slots.
+    const occupied = province.buildings.some((entry) => entry === "farm" || entry === "factory");
+    const pendingOther = state.construction.some((order) => order.site === site &&
+        (order.kind === "farm" || order.kind === "factory") && order.kind !== kind);
+    if (occupied || pendingOther) return false;
+    const slots = provinceSlotUsage(state, province);
+    if (slots.used >= slots.limit) return false;
     const profile = BUILDING_PROFILES[kind];
     return nation.funds >= profile.costFunds && nation.industry >= profile.costIndustry;
 }
@@ -600,19 +609,15 @@ export const REINFORCE_COST: Readonly<Record<UnitKind, { funds: number; manpower
     [UnitKind.INFANTRY]: { funds: 10, manpower: 5, industry: 0 },
     [UnitKind.TANK]: { funds: 20, manpower: 5, industry: 5 },
     [UnitKind.ARTILLERY]: { funds: 15, manpower: 4, industry: 3 },
+    [UnitKind.GARRISON]: { funds: 0, manpower: 0, industry: 0 },
 };
 
-export function activeSupplyCenter(province: Province): boolean {
-    return province.owner !== NEUTRAL && province.buildings.includes("supply") &&
-        (province.coreNation === province.owner || province.occupation >= 50);
-}
-
+/** Supply coverage radiates from capitals and cities only; supply centres no longer exist. */
 export function supplySourceRange(_state: GameState, province: Province): number {
     if (province.owner === NEUTRAL) return 0;
     const factor = occupationFactor(province, province.owner);
     return Math.max(
         province.isCapital ? SUPPLY_RANGE_CAPITAL * factor : 0,
         province.isCity ? SUPPLY_RANGE_CITY * factor : 0,
-        activeSupplyCenter(province) ? SUPPLY_RANGE_CENTER : 0,
     );
 }

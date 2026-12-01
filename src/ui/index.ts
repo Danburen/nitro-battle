@@ -1,5 +1,6 @@
 import type { GameEngine } from "../game/engine.ts";
 import { BUILDING_KINDS, BUILDING_PROFILES } from "../game/types/building.ts";
+import type { ProvinceBuildingKind, StateBuildingKind } from "../game/types/building.ts";
 import { POLICY_SWITCH_COST, POLICY_SWITCH_DAYS, POLICY_SWITCH_UPKEEP } from "../game/types/policy.ts";
 import type { BuildingKind } from "../game/types/building.ts";
 import type { PolicyCategory } from "../game/types/policy.ts";
@@ -9,15 +10,17 @@ import { claimCostOf } from "../game/diplomacy.ts";
 import { provinceBuildingCapacity, stateBuildingCapacity } from "../game/economy.ts";
 import { CONSTRUCTION_BLOCKED_COLOR, CONSTRUCTION_COLORS } from "../render/index.ts";
 import { RESOURCE_MAP_COLORS } from "../render/resources.ts";
-import type { ColorMode } from "../render/types.ts";
+import type { ColorMode, MapMode } from "../render/types.ts";
 import type { SoundManager } from "../audio/index.ts";
 import type { UIContext, UICallbacks, TabId, UIDispatchData, UIDispatchOptions } from "./context.ts";
 import { TopBar } from "./topbar.ts";
-import { GlobalTooltip } from "./tooltip.ts";
+import { GlobalTooltip } from "../common/dom/tooltip.ts";
 import { BattleReport } from "./report/feed.ts";
 import { Briefing } from "./briefing.ts";
 import { IntelPanel } from "./panels/intel.ts";
-import { ArmyEditPanel, DeployPanel } from "./panels/deploy.ts";
+import { DeployPanel } from "./panels/deploy.ts";
+import { AssignmentDialog } from "./panels/assignment.ts";
+import { BattlefieldDialog } from "./panels/battlefield.ts";
 import { ConstructionPanel } from "./panels/construction.ts";
 import { PolicyPanel } from "./panels/policy.ts";
 import { DiplomacyPanel } from "./panels/diplomacy.ts";
@@ -29,11 +32,11 @@ import { handleDiplomacyAction, handleEconomyAction } from "./actions.ts";
 import { ConfirmDialog } from "./confirm.ts";
 import type { ConfirmSpec } from "./confirm.ts";
 import { MapLegend } from "./mapLegend.ts";
-import { setGameText } from "./text.ts";
-import { renderUiView } from "./view.ts";
+import { setGameText } from "../common/text/text.ts";
+import { renderUiView } from "../common/dom/view.ts";
 import { defaultHint } from "./layout.ts";
 import { t } from "../i18n/index.ts";
-import { clearActiveTokenContext, setActiveTokenContext } from "./tokenValues.ts";
+import { clearActiveTokenContext, setActiveTokenContext } from "../common/text/tokenValues.ts";
 import { findPlayerRequest, pendingRequestsHtml, requestDialogBody, requestHoverText } from "./requests.ts";
 
 const TAB_IDS: readonly TabId[] = ["deploy", "construction", "policy", "diplomacy", "trade", "expansion", "stats"];
@@ -47,7 +50,7 @@ export class GameUI implements UIContext {
     private toastTimer = 0;
     private dockCollapsed = false;
     private activeTab: TabId = "diplomacy";
-    private mapMode: "province" | "state" = "province";
+    private mapMode: MapMode = "province";
     private layersCollapsed = false;
     private settingsOpen = false;
     private refreshFrame = 0;
@@ -60,7 +63,8 @@ export class GameUI implements UIContext {
     readonly briefing: Briefing;
     private readonly intel: IntelPanel;
     private readonly deploy: DeployPanel;
-    private readonly armyEdit: ArmyEditPanel;
+    private readonly assignment: AssignmentDialog;
+    private readonly battlefield: BattlefieldDialog;
     private readonly construction: ConstructionPanel;
     private readonly policy: PolicyPanel;
     private readonly diplomacy: DiplomacyPanel;
@@ -74,14 +78,17 @@ export class GameUI implements UIContext {
     private readonly infoTabs = document.querySelector<HTMLElement>("#info-tabs") as HTMLElement;
     private readonly dockToggleBtn = document.querySelector<HTMLButtonElement>("#btn-dock") as HTMLButtonElement;
     private readonly endOverlay = document.querySelector<HTMLElement>("#end-overlay") as HTMLElement;
+    private readonly pauseOverlay = document.querySelector<HTMLElement>("#pause-overlay") as HTMLElement;
+    private pauseOpen = false;
     private readonly toastEl = document.querySelector<HTMLElement>("#toast") as HTMLElement;
     private readonly hintEl = document.querySelector<HTMLElement>("#hint") as HTMLElement;
     private readonly menuBtn = document.querySelector<HTMLButtonElement>("#btn-menu");
     private readonly homeBtn = document.querySelector<HTMLButtonElement>("#btn-home");
-    private readonly settingsBtn = document.querySelector<HTMLButtonElement>("#btn-settings") as HTMLButtonElement;
     private readonly settingsPop = document.querySelector<HTMLElement>("#settings-pop") as HTMLElement;
     private readonly claimBanner = document.querySelector<HTMLElement>("#claim-manage-banner") as HTMLElement;
     private readonly topRequests = document.querySelector<HTMLElement>("#top-requests") as HTMLElement;
+    private readonly assignmentOverlay = document.querySelector<HTMLElement>("#assignment-overlay") as HTMLElement;
+    private readonly battlefieldOverlay = document.querySelector<HTMLElement>("#battlefield-overlay") as HTMLElement;
 
     constructor(engine: GameEngine, sound: SoundManager, callbacks: UICallbacks) {
         this.engine = engine;
@@ -111,7 +118,9 @@ export class GameUI implements UIContext {
         });
         this.intel = new IntelPanel(engine);
         this.deploy = new DeployPanel(engine);
-        this.armyEdit = new ArmyEditPanel(engine);
+        this.assignment = new AssignmentDialog(engine, this.assignmentOverlay, (open) =>
+            this.callbacks.onAssignmentHints(open));
+        this.battlefield = new BattlefieldDialog(engine, this.battlefieldOverlay);
         this.construction = new ConstructionPanel(engine);
         this.policy = new PolicyPanel(engine);
         this.diplomacy = new DiplomacyPanel(engine, { toast: (message) => this.toast(message), sound: this.sound });
@@ -127,7 +136,10 @@ export class GameUI implements UIContext {
         this.topbar.soundBtn.addEventListener("click", this.handleSound);
         this.menuBtn?.addEventListener("click", this.handleMenu);
         this.homeBtn?.addEventListener("click", this.handleHome);
-        this.settingsBtn.addEventListener("click", this.handleSettingsToggle);
+        // Keep the popover outside the HUD stacking context so it can sit above
+        // the pause overlay when opened from the pause menu.
+        document.body.appendChild(this.settingsPop);
+        this.settingsPop.addEventListener("click", this.handleSidebar);
         document.addEventListener("pointerdown", this.onSettingsPointerDown, true);
         window.addEventListener("resize", this.onSettingsResize);
 
@@ -135,6 +147,9 @@ export class GameUI implements UIContext {
         this.hud.addEventListener("input", this.handleSidebarInput);
         this.infoTabs.addEventListener("click", this.handleTabs);
         this.endOverlay.addEventListener("click", this.handleEndOverlay);
+        this.pauseOverlay.addEventListener("click", this.handlePauseClick);
+        this.assignmentOverlay.addEventListener("click", this.handleOverlayClick);
+        this.battlefieldOverlay.addEventListener("click", this.handleOverlayClick);
         document.addEventListener("keydown", this.handleKey);
 
         this.unsubscribe = engine.subscribe((event) => {
@@ -154,7 +169,7 @@ export class GameUI implements UIContext {
         this.topbar.soundBtn.removeEventListener("click", this.handleSound);
         this.menuBtn?.removeEventListener("click", this.handleMenu);
         this.homeBtn?.removeEventListener("click", this.handleHome);
-        this.settingsBtn.removeEventListener("click", this.handleSettingsToggle);
+        this.settingsPop.removeEventListener("click", this.handleSidebar);
         document.removeEventListener("pointerdown", this.onSettingsPointerDown, true);
         window.removeEventListener("resize", this.onSettingsResize);
         this.closeSettings();
@@ -162,8 +177,14 @@ export class GameUI implements UIContext {
         this.hud.removeEventListener("input", this.handleSidebarInput);
         this.infoTabs.removeEventListener("click", this.handleTabs);
         this.endOverlay.removeEventListener("click", this.handleEndOverlay);
+        this.pauseOverlay.removeEventListener("click", this.handlePauseClick);
+        this.assignmentOverlay.removeEventListener("click", this.handleOverlayClick);
+        this.battlefieldOverlay.removeEventListener("click", this.handleOverlayClick);
         document.removeEventListener("keydown", this.handleKey);
         this.endOverlay.classList.add("hidden");
+        this.closePause();
+        this.assignment.close();
+        this.battlefield.close();
         this.feed.destroy();
         this.briefing.destroy();
         this.topbar.destroy();
@@ -180,6 +201,17 @@ export class GameUI implements UIContext {
         this.dockCollapsed = false;
         this.hud.classList.remove("dock-collapsed", "command-mode", "construction-mode", "layers-collapsed", "focus-mode");
         setGameText(this.dockToggleBtn, "«", "plain");
+    }
+
+    /** Hide modal surfaces immediately when the current campaign is being replaced. */
+    closeForNewGame(): void {
+        this.endOverlay.classList.add("hidden");
+        this.closeSettings();
+        this.closePause();
+        this.assignment.close();
+        this.battlefield.close();
+        this.feed.close();
+        this.confirmDialog.close();
     }
 
     toast(text: string): void {
@@ -282,7 +314,8 @@ export class GameUI implements UIContext {
         tasks.push(
             () => this.renderLayers(),
             () => this.deploy.render(),
-            () => this.armyEdit.render(),
+            () => this.assignment.render(),
+            () => this.battlefield.render(),
             () => this.policy.render(),
             () => this.diplomacy.render(),
             () => this.trade.render(),
@@ -312,7 +345,7 @@ export class GameUI implements UIContext {
         this.engine.endTurn();
     }
     private readonly handleSound = (): void => this.topbar.toggleSound();
-    private readonly handleMenu = (): void => this.callbacks.onNewGame();
+    private readonly handleMenu = (): void => this.openPause();
     private readonly handleHome = (): void => this.callbacks.onHome();
     private readonly handleSidebar = (event: Event): void => this.handleSidebarClick(event);
     private readonly handleTabs = (event: Event): void => {
@@ -346,6 +379,26 @@ export class GameUI implements UIContext {
 
     centerSite(site: number): void {
         this.callbacks.onCenterSite(site);
+    }
+
+    /** Open the shared state battle report from a map attack marker or a panel button. */
+    openBattlefield(stateId: number): void {
+        if (!this.engine.state.battles.some((battle) => battle.stateId === stateId)) {
+            this.sound.play("error");
+            this.toast(t("panels.battle.noBattle"));
+            return;
+        }
+        this.assignment.close();
+        this.battlefield.open(stateId);
+        this.sound.play("select");
+    }
+
+    /** Open the shared assignment dialog from a state centre or the intelligence panel. */
+    openAssignment(stateId: number): void {
+        if (!this.engine.state.states[stateId]) return;
+        this.battlefield.close();
+        this.assignment.open(stateId);
+        this.sound.play("select");
     }
 
     /**
@@ -411,12 +464,12 @@ export class GameUI implements UIContext {
             });
             return;
         }
-        if (this.callbacks.getColorMode() === "resource") {
+        if (this.mapMode === "resource") {
             this.legend.set({
                 title: t("misc.index.legend.resourceTitle"),
                 items: [
                     { label: t("misc.index.legend.raw"), icons: [{ name: "raw", color: RESOURCE_MAP_COLORS.raw }] },
-                    { label: t("misc.index.legend.foodOrNone"), icons: [{ name: "food", color: RESOURCE_MAP_COLORS.food }] },
+                    { label: t("misc.index.legend.food"), icons: [{ name: "food", color: RESOURCE_MAP_COLORS.food }] },
                 ],
             });
             return;
@@ -442,14 +495,16 @@ export class GameUI implements UIContext {
         }
         const province = state.provinces[site];
         const region = state.states[province.stateId];
-        const local = kind === "supply" || kind === "fort";
+        const local = BUILDING_PROFILES[kind].scope === "province";
         const area = t(local ? "misc.common.area.province" : "misc.common.area.state");
         if (!state.terrain.passable[site] || province.owner !== 0 || (!local && (!region || state.provinces[region.center].owner !== 0))) {
             this.sound.play("error");
             this.toast(t("misc.index.build.onlyOwnLand", { area }));
             return;
         }
-        const queued = local ? this.engine.queueProvinceBuild(site, kind) : this.engine.queueBuild(region.id, kind);
+        const queued = local
+            ? this.engine.queueProvinceBuild(site, kind as ProvinceBuildingKind)
+            : this.engine.queueBuild(region!.id, kind as StateBuildingKind);
         if (queued) {
             this.sound.play("recruit");
             this.toast(t("misc.index.build.queued", {
@@ -458,7 +513,9 @@ export class GameUI implements UIContext {
             }));
         } else {
             this.sound.play("error");
-            const { used, limit } = local ? provinceBuildingCapacity(state, province, kind) : stateBuildingCapacity(state, region, kind);
+            const { used, limit } = local
+                ? provinceBuildingCapacity(state, province, kind as ProvinceBuildingKind)
+                : stateBuildingCapacity(state, region!, kind as StateBuildingKind);
             this.toast(used >= limit
                 ? t("misc.index.build.full", { area })
                 : t("misc.index.build.insufficient"));
@@ -498,12 +555,11 @@ export class GameUI implements UIContext {
         this.syncConstructionView();
     }
 
-    private changeMapMode(mode: "province" | "state"): void {
-        if (mode === "state" && this.callbacks.getColorMode() === "resource") this.callbacks.onColorMode("gradient");
+    private changeMapMode(mode: MapMode): void {
         this.tooltip.hide();
         this.mapMode = mode;
         if (this.construction.selectedKind && BUILDING_PROFILES[this.construction.selectedKind].scope !== mode) this.construction.selectedKind = null;
-        this.construction.scope = mode;
+        this.construction.scope = mode === "state" ? "state" : "province";
         this.callbacks.onMapMode(mode);
         this.intel.render(mode);
         if (this.activeTab === "construction") this.construction.render();
@@ -517,20 +573,15 @@ export class GameUI implements UIContext {
         document.querySelector("#map-layers")!.classList.toggle("collapsed", this.layersCollapsed);
         this.hud.classList.toggle("layers-collapsed", this.layersCollapsed);
         document.querySelector("[data-action='layers-toggle']")!.setAttribute("aria-expanded", String(!this.layersCollapsed));
-        const resourceMode = this.callbacks.getColorMode() === "resource";
-        setGameText(document.querySelector("#map-layer-name")!, resourceMode
-            ? t("misc.colorMode.resource")
-            : t(this.mapMode === "state" ? "misc.common.area.state" : "misc.common.area.province"), "plain");
+        const label = this.mapMode === "state" ? "misc.common.area.state"
+            : this.mapMode === "resource" ? "misc.layout.layer.resource"
+            : "misc.common.area.province";
+        setGameText(document.querySelector("#map-layer-name")!, t(label), "plain");
         setGameText(document.querySelector("#map-layer-chevron")!, this.layersCollapsed ? "▸" : "▾", "plain");
         for (const button of options.querySelectorAll<HTMLElement>("[data-mode]")) {
             const active = button.dataset.mode === this.mapMode;
             button.classList.toggle("active", active);
             button.setAttribute("aria-pressed", String(active));
-        }
-        const resourceButton = options.querySelector<HTMLElement>("[data-color='resource']");
-        if (resourceButton) {
-            resourceButton.classList.toggle("active", resourceMode);
-            resourceButton.setAttribute("aria-pressed", String(resourceMode));
         }
         this.syncSettings();
     }
@@ -555,15 +606,9 @@ export class GameUI implements UIContext {
         }
     }
 
-    private readonly handleSettingsToggle = (): void => {
-        if (this.settingsOpen) this.closeSettings();
-        else this.openSettings();
-    };
-
     private openSettings(): void {
         this.settingsOpen = true;
         this.settingsPop.classList.remove("hidden");
-        this.settingsBtn.setAttribute("aria-expanded", "true");
         this.syncSettings();
         this.positionSettings();
         this.sound.play("select");
@@ -573,13 +618,42 @@ export class GameUI implements UIContext {
         if (!this.settingsOpen) return false;
         this.settingsOpen = false;
         this.settingsPop.classList.add("hidden");
-        this.settingsBtn.setAttribute("aria-expanded", "false");
         return true;
     }
 
+    private openPause(): void {
+        if (this.pauseOpen) return;
+        if (!document.querySelector("#start-overlay")?.classList.contains("hidden")) return;
+        if (this.engine.state.winner !== null) return;
+        this.closeSettings();
+        this.tooltip.hide();
+        this.pauseOpen = true;
+        this.pauseOverlay.classList.remove("hidden");
+        this.menuBtn?.setAttribute("aria-expanded", "true");
+        this.sound.play("select");
+        this.pauseOverlay.querySelector<HTMLButtonElement>("[data-pause='resume']")?.focus();
+    }
+
+    private closePause(): boolean {
+        if (!this.pauseOpen) return false;
+        this.pauseOpen = false;
+        this.pauseOverlay.classList.add("hidden");
+        this.menuBtn?.setAttribute("aria-expanded", "false");
+        return true;
+    }
+
+    private readonly handlePauseClick = (event: MouseEvent): void => {
+        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-pause]");
+        if (!target) {
+            if (event.target === this.pauseOverlay) this.dispatchAction("pause-resume");
+            return;
+        }
+        this.dispatchAction(`pause-${target.dataset.pause}`);
+    };
+
     private readonly onSettingsPointerDown = (event: PointerEvent): void => {
         const target = event.target as HTMLElement;
-        if (this.settingsOpen && !this.settingsPop.contains(target) && !this.settingsBtn.contains(target)) this.closeSettings();
+        if (this.settingsOpen && !this.settingsPop.contains(target)) this.closeSettings();
     };
 
     private readonly onSettingsResize = (): void => {
@@ -587,13 +661,16 @@ export class GameUI implements UIContext {
     };
 
     private positionSettings(): void {
-        const rect = this.settingsBtn.getBoundingClientRect();
         const width = this.settingsPop.offsetWidth;
         const height = this.settingsPop.offsetHeight;
-        let left = rect.right - width;
-        left = Math.min(Math.max(8, left), Math.max(8, window.innerWidth - width - 8));
-        let top = rect.bottom + 8;
-        if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 8);
+        const left = Math.min(
+            Math.max(8, (window.innerWidth - width) / 2),
+            Math.max(8, window.innerWidth - width - 8),
+        );
+        const top = Math.min(
+            Math.max(8, (window.innerHeight - height) / 2),
+            Math.max(8, window.innerHeight - height - 8),
+        );
         this.settingsPop.style.left = `${Math.round(left)}px`;
         this.settingsPop.style.top = `${Math.round(top)}px`;
     }
@@ -612,7 +689,7 @@ export class GameUI implements UIContext {
         if (target.dataset.end === "restart") this.callbacks.onRestart();
         else {
             this.endOverlay.classList.add("hidden");
-            this.callbacks.onNewGame();
+            this.callbacks.onMainMenu();
         }
     };
 
@@ -621,6 +698,14 @@ export class GameUI implements UIContext {
         if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || (tag === "BUTTON" && event.key === " ")) return;
         if (!document.querySelector("#start-overlay")?.classList.contains("hidden")) return;
         if (document.querySelector("#guide-overlay")?.classList.contains("open")) return;
+        if (this.pauseOpen) {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                if (this.closeSettings()) return;
+                this.dispatchAction("pause-resume");
+            }
+            return;
+        }
         if (this.briefing.isActive()) {
             if (event.key === "e" || event.key === "E" || event.key === " ") {
                 event.preventDefault();
@@ -638,6 +723,12 @@ export class GameUI implements UIContext {
         if (this.feed.isOpen && event.key === "Escape") {
             event.preventDefault();
             this.feed.close();
+            return;
+        }
+        if (this.assignment.isOpen || this.battlefield.isOpen) {
+            event.preventDefault();
+            this.assignment.close();
+            this.battlefield.close();
             return;
         }
         if ((event.target as HTMLElement).dataset.action === "construction-scope" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -792,7 +883,7 @@ export class GameUI implements UIContext {
                     t("misc.index.claims.resultCancel", { count: result.cancelled }),
                 ];
                 if (result.failed) parts.push(t("misc.index.claims.resultFail", { count: result.failed }));
-                this.toast(t("misc.index.claims.resultToast", { parts: parts.join(" · ") }));
+                this.toast(t("misc.index.claims.resultToast", { parts: parts.join("，") }));
             },
         });
     }
@@ -803,6 +894,18 @@ export class GameUI implements UIContext {
         this.hud.classList.toggle("claim-managing", managing);
         this.syncFocusMode();
     }
+
+    /** Assignment and battlefield overlays live outside the HUD click root. */
+    private readonly handleOverlayClick = (event: MouseEvent): void => {
+        const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
+        if (!target) {
+            if (event.target === this.assignmentOverlay) this.assignment.close();
+            else if (event.target === this.battlefieldOverlay) this.battlefield.close();
+            return;
+        }
+        const action = target.dataset.action;
+        if (action) this.dispatchAction(action, target.dataset);
+    };
 
     private handleSidebarClick(event: Event): void {
         const target = (event.target as HTMLElement).closest<HTMLElement>("[data-action]");
@@ -871,7 +974,7 @@ export class GameUI implements UIContext {
         }
         if (action === "map-mode" || action === "construction-scope") {
             const mode = data.mode;
-            if (mode !== "province" && mode !== "state") return false;
+            if (mode !== "province" && mode !== "state" && mode !== "resource") return false;
             this.changeMapMode(mode);
             return true;
         }
@@ -879,11 +982,47 @@ export class GameUI implements UIContext {
             this.closeSettings();
             return true;
         }
+        if (action === "pause-open") {
+            this.openPause();
+            return true;
+        }
+        if (action === "pause-resume") {
+            this.closeSettings();
+            if (this.closePause()) this.sound.play("select");
+            return true;
+        }
+        if (action === "pause-load") {
+            this.closeSettings();
+            this.closePause();
+            this.callbacks.onImportSave();
+            return true;
+        }
+        if (action === "pause-export") {
+            this.closeSettings();
+            this.closePause();
+            this.callbacks.onExportSave();
+            return true;
+        }
+        if (action === "pause-settings") {
+            this.openSettings();
+            return true;
+        }
+        if (action === "pause-new") {
+            this.closeSettings();
+            this.closePause();
+            this.callbacks.onNewGame();
+            return true;
+        }
+        if (action === "pause-menu") {
+            this.closeSettings();
+            this.closePause();
+            this.callbacks.onMainMenu();
+            return true;
+        }
         if (action === "color-mode") {
             const picked = data.color;
-            if (picked !== "uniform" && picked !== "gradient" && picked !== "resource") return false;
-            let color: ColorMode = picked;
-            if (color === "resource" && this.callbacks.getColorMode() === "resource" && options.inMapLayerOptions) color = "gradient";
+            if (picked !== "uniform" && picked !== "gradient") return false;
+            const color: ColorMode = picked;
             this.callbacks.onColorMode(color);
             this.sound.play("select");
             this.renderLayers();
@@ -895,6 +1034,14 @@ export class GameUI implements UIContext {
             this.callbacks.onShowFps(data.fps === "on");
             this.sound.play("select");
             this.syncSettings();
+            return true;
+        }
+        if (action === "save-export") {
+            this.callbacks.onExportSave();
+            return true;
+        }
+        if (action === "save-import") {
+            this.callbacks.onImportSave();
             return true;
         }
         if (action === "color-reset") {
@@ -922,6 +1069,31 @@ export class GameUI implements UIContext {
         }
         if (action === "open-construction") {
             this.openPanel("construction");
+            return true;
+        }
+        if (action === "open-assign") {
+            const stateId = Number(data.state);
+            if (!Number.isInteger(stateId) || !this.engine.state.states[stateId]) return false;
+            this.openAssignment(stateId);
+            return true;
+        }
+        if (action === "open-battle") {
+            const stateId = Number(data.state);
+            if (!Number.isInteger(stateId)) return false;
+            this.openBattlefield(stateId);
+            return true;
+        }
+        if (action === "assignment-close") {
+            this.assignment.close();
+            return true;
+        }
+        if (action === "battlefield-close") {
+            this.battlefield.close();
+            return true;
+        }
+        if (action === "assign-group-toggle") {
+            if (!data.group) return false;
+            this.assignment.toggleGroup(data.group);
             return true;
         }
         if (action === "trade-goto") {
@@ -996,7 +1168,13 @@ export class GameUI implements UIContext {
             return true;
         }
 
-        if (handleEconomyAction(this, action, data)) return true;
+        if (handleEconomyAction(this, action, data)) {
+            if (action === "attack-state") {
+                const stateId = Number(data.state);
+                if (this.engine.state.battles.some((battle) => battle.stateId === stateId)) this.openBattlefield(stateId);
+            }
+            return true;
+        }
         if (this.trade.handleAction(action, data)) return true;
         return handleDiplomacyAction(this, action, data, options);
     }

@@ -1,5 +1,7 @@
-import { canBuildProvince } from "./economy.ts";
-import { enqueueProvinceBuild } from "./production.ts";
+import { canBuild } from "./economy.ts";
+import { enqueueBuild } from "./production.ts";
+import { boostGarrison } from "./battle.ts";
+import { stateOwner } from "./rules.ts";
 import type { GameCore } from "./core.ts";
 import type { GameState } from "./types/state.ts";
 
@@ -10,7 +12,7 @@ import type { GameState } from "./types/state.ts";
  * emitted from `diplomacy.ts`, not a free defensive bonus.
  */
 
-/** Share of a province's maximum garrison rushed into a freshly claimed state. */
+/** Share of a state's maximum garrison rushed into a freshly claimed state. */
 const CLAIM_GARRISON_BOOST = 0.5;
 
 /** Living nations with a legal or core stake in the state, excluding the claimant. */
@@ -49,22 +51,12 @@ export function claimedDefenseSites(state: GameState, owner: number): Set<number
 export function fortifyClaimedState(core: GameCore, owner: number, stateId: number): number {
     const state = core.state;
     const region = state.states[stateId];
-    if (!region || !state.nations[owner]?.alive) return 0;
-    let hardened = 0;
-    for (const site of region.provinces) {
-        const province = state.provinces[site];
-        if (province.owner !== owner || province.garrisonMax <= 0) continue;
-        if (province.garrison >= province.garrisonMax) continue;
-        province.garrison = Math.min(province.garrisonMax,
-            province.garrison + Math.ceil(province.garrisonMax * CLAIM_GARRISON_BOOST));
-        hardened++;
-    }
-    const center = state.provinces[region.center];
+    if (!region || !state.nations[owner]?.alive || stateOwner(state, stateId) !== owner) return 0;
+    const hardened = boostGarrison(state, region, CLAIM_GARRISON_BOOST) ? 1 : 0;
     const queued = state.construction.some((order) =>
         order.nation === owner && order.site === region.center && order.kind === "fort");
-    if (center?.owner === owner && !center.buildings.includes("fort") && !queued &&
-        canBuildProvince(state, owner, region.center, "fort")) {
-        enqueueProvinceBuild(core, owner, region.center, "fort");
+    if (!region.buildings.includes("fort") && !queued && canBuild(state, owner, stateId, "fort")) {
+        enqueueBuild(core, owner, stateId, "fort");
     }
     return hardened;
 }

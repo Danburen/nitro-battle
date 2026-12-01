@@ -18,24 +18,6 @@
     box-shadow: inset 0 0 0 1px #3fb950;
 }
 
-.army-count {
-    font-family: var(--mono);
-    font-size: calc(10px * var(--site-type, 1));
-    color: var(--site-muted);
-    flex: none;
-}
-
-.army-loc {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: calc(11px * var(--site-type, 1));
-    color: var(--site-muted);
-    text-align: right;
-}
-
 .army-line .status-pill {
     display: inline-flex;
     align-items: center;
@@ -55,17 +37,6 @@
     padding-left: 11px;
 }
 
-.kind-chip {
-    font-family: var(--mono);
-    font-size: calc(10px * var(--site-type, 1));
-    padding: 1px 5px;
-    border: 1px solid var(--border-muted);
-    border-radius: 4px;
-    background: #21262d;
-    color: var(--site-fg);
-    white-space: nowrap;
-}
-
 .merge-bar {
     display: flex;
     align-items: center;
@@ -81,4 +52,3 @@
 .merge-bar span {
     flex: 1;
 }
-

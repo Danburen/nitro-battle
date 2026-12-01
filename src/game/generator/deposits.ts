@@ -1,6 +1,7 @@
 import { Biome } from "../terrain/biome.ts";
 import type { BiomeMap } from "../terrain/biome.ts";
-import { LCGRandom } from "../../utils/LCGRandom.ts";
+import { LCGRandom } from "../../common/random/LCGRandom.ts";
+import type { RandomSource } from "../../common/random/types.ts";
 import { DEPOSIT_BIOME_RULES, RESOURCE_DEPOSIT_MAX_LEVEL } from "../types/economy.ts";
 import type { DepositRoll } from "../types/economy.ts";
 import type { Province } from "../types/entities.ts";
@@ -9,7 +10,9 @@ import type { Province } from "../types/entities.ts";
 export const DEPOSIT_RANDOM_SALT = 0x0d3b0f17;
 
 /**
- * Assign raw mine levels from terrain after provinces and biomes exist.
+ * Assign raw and food deposit levels from terrain after provinces and biomes
+ * exist. The two rolls are independent: a province can hold both, either, or
+ * neither. Water holds neither.
  */
 export function generateProvinceDeposits(provinces: Province[], terrain: BiomeMap, seed: number): void {
     const rand = new LCGRandom(seed ^ DEPOSIT_RANDOM_SALT);
@@ -19,11 +22,12 @@ export function generateProvinceDeposits(provinces: Province[], terrain: BiomeMa
         const land = terrain.passable[province.site] === 1;
         province.deposits = {
             raw: land ? rollDepositLevel(rule.raw, rand) : 0,
+            food: land ? rollDepositLevel(rule.food, rand) : 0,
         };
     }
 }
 
-function rollDepositLevel(roll: DepositRoll, rand: LCGRandom): number {
+function rollDepositLevel(roll: DepositRoll, rand: RandomSource): number {
     if (rand.nextFloat() >= roll.chance) return 0;
     const weights = roll.levelWeights;
     const total = weights[0] + weights[1] + weights[2];

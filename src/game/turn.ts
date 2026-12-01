@@ -1,8 +1,9 @@
 import { t } from "../i18n/index.ts";
 import type { GameCore } from "./core.ts";
 import type { AIAction } from "./ai/index.ts";
-import { garrisonRecoveryRate } from "./battle.ts";
-import { recruitRegiment, resolveProvinceClashes } from "./provinceArmy.ts";
+import { recoverGarrison, refreshGarrisonCapacity } from "./battle.ts";
+import { recruitRegiment, resolveUnitOrders } from "./stateArmies.ts";
+import { advanceBattles, beginBattle, committedArmies } from "./stateBattle.ts";
 import { advanceDiplomacy, runAIDiplomacy, tickDiplomaticUpkeep } from "./diplomacy.ts";
 import { runAIDefensePacts, tickDefensePacts } from "./defensePact.ts";
 import { expireDiplomaticRequests } from "./requestHandlers.ts";
@@ -14,9 +15,9 @@ import { clampResources, occupationGrowth, resourceChain } from "./economy.ts";
 import type { ResourceChain } from "./economy.ts";
 import { advancePolicySwitches, tickPolicyUpkeep } from "./policy.ts";
 import { enqueueBuild, enqueueProvinceBuild, processConstruction, reinforceArmy, setFactoryProduction } from "./production.ts";
-import { computeSupply, supplyLevel, supplyRecoveryFactor } from "./supply.ts";
+import { computeSupply } from "./supply.ts";
 import { DAYS_PER_SEASON, NEUTRAL, SEASONS } from "./types/world.ts";
-import { ORG_MAX, ORG_REGEN, REINFORCE_MIN_SUPPLY, UNPAID_UPKEEP_ORG_PENALTY } from "./types/organization.ts";
+import { ORG_MAX, ORG_REGEN, UNPAID_UPKEEP_ORG_PENALTY } from "./types/organization.ts";
 import { POPULATION_MAX, POPULATION_MIN, STABILITY_DRIFT } from "./types/economy.ts";
 import { shiftStability } from "./stability.ts";
 
@@ -35,8 +36,8 @@ export function endTurn(core: GameCore): void {
         }
     }
 
-    // All combat happens between province garrisons; there are no independent armies.
-    resolveProvinceClashes(core);
+    // State battles resolve automatically every turn; units enter on a dice roll.
+    advanceBattles(core);
     resolveWarOutcomes(core);
     if (core.state.winner === null) advanceDay(core);
     resolveWarOutcomes(core);
@@ -47,9 +48,11 @@ export function endTurn(core: GameCore): void {
 function applyAIAction(core: GameCore, action: AIAction, nationId: number): void {
     switch (action.kind) {
         case "train": {
-            const fallback = core.state.nations[nationId].capital;
-            const site = action.province ?? fallback;
-            recruitRegiment(core, nationId, action.unitKind, site);
+            recruitRegiment(core, nationId, action.unitKind);
+            break;
+        }
+        case "attack": {
+            beginBattle(core, nationId, action.stateId);
             break;
         }
         case "build": {
@@ -148,24 +151,31 @@ function advanceDay(core: GameCore): void {
     tickPolicyUpkeep(core);
 
     processConstruction(core);
+    // Queued training, assignment and relocation land only on the following day.
+    resolveUnitOrders(core);
     state.supply = computeSupply(state);
     state.supplyDirty = false;
 
-    // Garrisons recover everywhere: province clashes are resolved instantly.
-    for (const province of state.provinces) {
-        if (province.garrisonMax <= 0 || province.garrison >= province.garrisonMax) continue;
-        province.garrison = Math.min(
-            province.garrisonMax,
-            province.garrison + Math.ceil(province.garrisonMax * garrisonRecoveryRate(province) * supplyRecoveryFactor(state, province.site)),
-        );
+    // State garrison units recover once per day; only forts change the rate.
+    // A besieged state is owned by its battle, so daily recovery skips it.
+    const besieged = new Set(state.battles.map((battle) => battle.stateId));
+    for (const region of state.states) {
+        if (besieged.has(region.id)) {
+            refreshGarrisonCapacity(state, region);
+            continue;
+        }
+        recoverGarrison(state, region);
     }
 
-    // Org regen and paid reinforcement for every province army.
+    // Combat is pure attrition: no HP or morale recovery while committed.
+    // Garrison morale follows the same clock; its HP keeps the fort-scaled
+    // recovery above so it is not restored twice in one day.
+    const committed = committedArmies(state);
     for (const army of state.armies.values()) {
-        army.org = Math.min(ORG_MAX, army.org + ORG_REGEN * supplyRecoveryFactor(state, army.province));
-        if (!unpaid.has(army.nation) && supplyLevel(state, army.province) >= REINFORCE_MIN_SUPPLY) {
-            reinforceArmy(core, army);
-        }
+        if (committed.has(army.id)
+            || (army.boundState !== undefined && besieged.has(army.boundState))) continue;
+        army.org = Math.min(ORG_MAX, army.org + ORG_REGEN);
+        if (army.boundState === undefined && !unpaid.has(army.nation)) reinforceArmy(core, army);
     }
 
 }

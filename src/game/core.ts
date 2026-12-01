@@ -1,6 +1,8 @@
 import { t } from "../i18n/index.ts";
-import { chipToken } from "../utils/spec.ts";
-import { LCGRandom } from "../utils/LCGRandom.ts";
+import { chipToken } from "../common/text/spec.ts";
+import { createRandomSource } from "../common/random/createRandomSource.ts";
+import type { RandomSource } from "../common/random/types.ts";
+import type { RuntimeRandomState } from "./save/types.ts";
 import { nationDisplayColor } from "./access.ts";
 import { StandardAI } from "./ai/index.ts";
 import type { AIController } from "./ai/index.ts";
@@ -18,15 +20,41 @@ const LOG_CAP = 240;
 export class GameCore {
     readonly state: GameState;
     readonly controllers: AIController[];
-    readonly rand: LCGRandom;
+    readonly rand: RandomSource;
     private readonly listeners = new Set<Listener>();
 
     constructor(state: GameState) {
         this.state = state;
-        this.rand = new LCGRandom(state.settings.seed ^ 0x51ab3c);
+        const mode = state.settings.randomMode;
+        this.rand = createRandomSource(mode, state.settings.seed, 0x51ab3c);
         this.controllers = state.nations
             .filter((nation) => !nation.isPlayer)
-            .map((nation) => new StandardAI(nation.id, state.settings.seed));
+            .map((nation) => new StandardAI(
+                nation.id,
+                createRandomSource(mode, state.settings.seed, Math.imul(nation.id, 0x9e3779b1)),
+            ));
+    }
+
+    /** Capture every gameplay random cursor; pure visual randomness stays outside. */
+    snapshotRandom(): RuntimeRandomState {
+        return {
+            core: this.rand.snapshot(),
+            ai: this.controllers.map((controller) => ({
+                nationId: controller.nationId,
+                state: controller.snapshotRandom(),
+            })),
+        };
+    }
+
+    /** Restore cursors on the freshly created streams after loading a save. */
+    restoreRandom(data: RuntimeRandomState): void {
+        this.rand.restore(data.core);
+        const byNation = new Map(data.ai.map((entry) => [entry.nationId, entry.state]));
+        for (const controller of this.controllers) {
+            const saved = byNation.get(controller.nationId);
+            if (!saved) throw new Error(`存档缺少国家 ${controller.nationId} 的随机状态`);
+            controller.restoreRandom(saved);
+        }
     }
 
     subscribe(listener: Listener): () => void {
@@ -63,19 +91,15 @@ export class GameCore {
 
     // ---- army bookkeeping ----
 
-    placeArmy(army: Army, site: number): void {
-        if (this.state.armyAt[army.province] === army.id) {
-            this.state.armyAt[army.province] = null;
-        }
-        army.province = site;
-        this.state.armyAt[site] = army.id;
+    /** Station a unit in a state; RESERVE_STATE keeps it out of every state. */
+    stationArmy(army: Army, stateId: number): void {
+        army.stateId = stateId;
     }
 
     removeArmy(army: Army, countLoss: boolean): void {
         const state = this.state;
-        if (state.armyAt[army.province] === army.id) state.armyAt[army.province] = null;
         state.armies.delete(army.id);
         if (countLoss && army.nation === 0) state.stats.losses += army.regiments.length;
-        if (countLoss) this.emit({ type: "army-lost", armyId: army.id, province: army.province, nationId: army.nation });
+        if (countLoss) this.emit({ type: "army-lost", armyId: army.id, stateId: army.stateId, nationId: army.nation });
     }
 }

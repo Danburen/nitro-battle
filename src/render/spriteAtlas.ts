@@ -1,55 +1,31 @@
 /**
  * Sprite atlas for map props.
  *
- * A model is painted once in full-frame coordinates, then cut into several
- * horizontal slices. Top-down zoom uses the baked frame (one drawImage); once
- * the camera tilts, the slices are drawn separately with a small parallax lift
- * and a ground shadow, so trees, peaks and cities read as standing volumes.
- *
- * Slice count / model art live here. Placement sizes live in terrainDecor.ts
- * (trees and mountains) and markers.ts (cities).
+ * A model is painted once in full-frame coordinates into a small canvas, then
+ * drawn as a single image at the required size. Model art lives here; placement
+ * sizes live in terrainDecor.ts (trees and mountains) and markers.ts (cities).
  */
 
-/** Wartime concrete settlement forms; the capital uses its own flagged sprite. */
-export const SETTLEMENT_SPRITE_KINDS = [
-    "remoteRural", "developedRural", "remoteCity", "developedCity", "metropolis", "capitalMetropolis",
-] as const;
-
 export type SpriteKind =
-    | "tree"
-    | "treeSnow"
-    | "mountain"
-    | "mountainSnow"
-    | (typeof SETTLEMENT_SPRITE_KINDS)[number];
+    | "remoteRural"
+    | "developedRural"
+    | "remoteCity"
+    | "developedCity"
+    | "metropolis"
+    | "capitalMetropolis";
 
 type Point = readonly [number, number];
 type Painter = (ctx: CanvasRenderingContext2D) => void;
 
-interface Layer {
-    readonly canvas: HTMLCanvasElement;
-    /** Top offset inside the baked frame, in atlas pixels. */
-    readonly top: number;
-}
-
 interface Sprite {
     readonly frame: HTMLCanvasElement;
-    readonly layers: readonly Layer[];
     readonly width: number;
     readonly height: number;
     readonly radius: number;
 }
 
-const TREE_WIDTH = 20;
-const TREE_HEIGHT = 24;
-const TREE_SLICES = 12;
-
-const MOUNTAIN_WIDTH = 26;
-const MOUNTAIN_HEIGHT = 24;
-const MOUNTAIN_SLICES = 16;
-
 const CITY_WIDTH = 24;
 const CITY_HEIGHT = 24;
-const CITY_SLICES = 14;
 
 let atlas: Readonly<Record<SpriteKind, Sprite>> | null = null;
 
@@ -81,91 +57,13 @@ function shadow(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: numbe
     ctx.fill();
 }
 
-/**
- * Paint the whole model once per slice, translated into that band. Each slice
- * extends slightly into the one below it, so the tiny parallax lift used when
- * tilted cannot open visible gaps between bands.
- */
-function bake(width: number, height: number, sliceCount: number, paint: Painter): Sprite {
+/** Paint the model once into a frame sized to the sprite. */
+function bake(width: number, height: number, paint: Painter): Sprite {
     const frame = makeCanvas(width, height);
     const ctx = frame.getContext("2d") as CanvasRenderingContext2D;
     ctx.imageSmoothingEnabled = false;
-    const sliceHeight = height / sliceCount;
-    const overlap = Math.max(1, Math.ceil(sliceHeight * 0.7));
-    const layers: Layer[] = [];
-
-    for (let i = 0; i < sliceCount; i++) {
-        const top = height - (i + 1) * sliceHeight;
-        const slice = makeCanvas(width, Math.ceil(sliceHeight) + overlap);
-        const sliceCtx = slice.getContext("2d") as CanvasRenderingContext2D;
-        sliceCtx.imageSmoothingEnabled = false;
-        sliceCtx.translate(0, -top);
-        paint(sliceCtx);
-        ctx.drawImage(slice, 0, top);
-        layers.push({ canvas: slice, top });
-    }
-
-    return { frame, layers, width, height, radius: width / 2 };
-}
-
-function paintTree(ctx: CanvasRenderingContext2D, snowy: boolean): void {
-    const dark = snowy ? "#35563e" : "#255f32";
-    const mid = snowy ? "#557b55" : "#3d8643";
-    const light = snowy ? "#b8d2ae" : "#66a95c";
-    const shade = snowy ? "rgba(21, 45, 30, 0.6)" : "rgba(12, 42, 20, 0.6)";
-
-    // Trunk and roots.
-    ctx.fillStyle = "#4a3324";
-    ctx.fillRect(9, 15, 3, 9);
-    ctx.fillStyle = "rgba(20, 12, 8, 0.55)";
-    ctx.fillRect(11, 15, 1, 9);
-    polygon(ctx, [[9, 21], [6, 24], [11, 23]], "#4a3324");
-    polygon(ctx, [[12, 21], [15, 24], [11, 23]], "#3c2a1e");
-
-    // Four foliage tiers, bottom first so upper tiers overlap them.
-    polygon(ctx, [[10, 9], [19, 17], [1, 17]], dark, "rgba(12, 32, 18, 0.5)");
-    polygon(ctx, [[10, 9], [19, 17], [10, 17]], shade);
-    polygon(ctx, [[10, 5], [16.5, 12], [3.5, 12]], mid, "rgba(12, 32, 18, 0.45)");
-    polygon(ctx, [[10, 5], [16.5, 12], [10, 12]], shade);
-    polygon(ctx, [[10, 1], [14, 8], [6, 8]], light);
-    polygon(ctx, [[10, 1], [14, 8], [10, 8]], shade);
-    polygon(ctx, [[10, 0], [12, 5], [8, 5]], light);
-
-    if (snowy) {
-        polygon(ctx, [[3, 12], [10, 7], [17, 12], [14, 11], [10, 9], [6, 11]], "rgba(240, 246, 252, 0.85)");
-        polygon(ctx, [[5, 8], [10, 3], [15, 8], [12, 7], [10, 6], [8, 7]], "#f0f6fc");
-        ctx.fillStyle = "#f0f6fc";
-        ctx.fillRect(9, 1, 2, 2);
-    }
-}
-
-function paintMountain(ctx: CanvasRenderingContext2D, snowy: boolean): void {
-    const left = snowy ? "#c7ccd3" : "#a6a7ac";
-    const right = snowy ? "#7f8792" : "#6f7179";
-    const cap = snowy ? "#f0f6fc" : "#d0d2d8";
-
-    shadow(ctx, 13, 22, 11);
-
-    // A secondary ridge behind the main summit widens the silhouette.
-    polygon(ctx, [[17, 8], [25, 21], [9, 21]], "#8d9099");
-    polygon(ctx, [[17, 8], [25, 21], [17, 21]], "rgba(40, 43, 53, 0.5)");
-    polygon(ctx, [[19, 10], [22, 16], [16, 16]], snowy ? "#dfe5ec" : "#b9bbc1");
-
-    // Main massif, split into lit and shaded faces.
-    polygon(ctx, [[12, 1], [24, 22], [1, 22]], left, "rgba(28, 31, 40, 0.55)");
-    polygon(ctx, [[12, 1], [24, 22], [12, 22]], right);
-    polygon(ctx, [[12, 5], [15, 22], [11, 22]], "rgba(255, 255, 255, 0.1)");
-    polygon(ctx, [[12, 8], [7, 22], [5, 22]], "rgba(20, 24, 32, 0.2)");
-    polygon(ctx, [[12, 12], [19, 22], [16, 22]], "rgba(20, 24, 32, 0.14)");
-
-    if (snowy) {
-        polygon(ctx, [[12, 1], [17, 8], [7, 8]], cap);
-        polygon(ctx, [[12, 1], [17, 8], [12, 8]], "#c3ccd6");
-        polygon(ctx, [[4, 17], [9, 13], [12, 18], [7, 20]], "rgba(240, 246, 252, 0.6)");
-    } else {
-        polygon(ctx, [[12, 1], [16, 6], [8, 6]], cap);
-        polygon(ctx, [[12, 1], [16, 6], [12, 6]], "#b9bcc4");
-    }
+    paint(ctx);
+    return { frame, width, height, radius: width / 2 };
 }
 
 /** 1940s concrete palette: grey masonry, brick, slate roofs and warm windows. */
@@ -329,13 +227,9 @@ function paintCity(ctx: CanvasRenderingContext2D, form: number, capital: boolean
 
 function buildAtlas(): Readonly<Record<SpriteKind, Sprite>> {
     const settlement = (form: number, capital = false): Sprite =>
-        bake(CITY_WIDTH, CITY_HEIGHT, CITY_SLICES, (ctx) => paintCity(ctx, form, capital));
+        bake(CITY_WIDTH, CITY_HEIGHT, (ctx) => paintCity(ctx, form, capital));
 
     return {
-        tree: bake(TREE_WIDTH, TREE_HEIGHT, TREE_SLICES, (ctx) => paintTree(ctx, false)),
-        treeSnow: bake(TREE_WIDTH, TREE_HEIGHT, TREE_SLICES, (ctx) => paintTree(ctx, true)),
-        mountain: bake(MOUNTAIN_WIDTH, MOUNTAIN_HEIGHT, MOUNTAIN_SLICES, (ctx) => paintMountain(ctx, false)),
-        mountainSnow: bake(MOUNTAIN_WIDTH, MOUNTAIN_HEIGHT, MOUNTAIN_SLICES, (ctx) => paintMountain(ctx, true)),
         remoteRural: settlement(0),
         developedRural: settlement(1),
         remoteCity: settlement(2),
@@ -346,55 +240,23 @@ function buildAtlas(): Readonly<Record<SpriteKind, Sprite>> {
 }
 
 /** Lazily create the atlas so Node-side tests can import render modules safely. */
-export function mapSprites(): Readonly<Record<SpriteKind, Sprite>> {
+function mapSprites(): Readonly<Record<SpriteKind, Sprite>> {
     atlas ??= buildAtlas();
     return atlas;
 }
 
-/**
- * Draw one sprite with its base centred on (x, y); `size` is its half width.
- * `stretchY` pre-compensates the tilted map plane so volumes stay upright.
- * `depth` (0..1) switches on the extra shadow + per-slice parallax layers.
- */
+/** Draw one sprite with its base centred on (x, y); `size` is its half width. */
 export function drawSprite(
     ctx: CanvasRenderingContext2D,
     kind: SpriteKind,
     x: number,
     y: number,
     size: number,
-    stretchY = 1,
-    depth = 0,
 ): void {
     const sprite = mapSprites()[kind];
     const scale = size / sprite.radius;
-    const scaleY = scale * stretchY;
     const width = sprite.width * scale;
-    const height = sprite.height * scaleY;
+    const height = sprite.height * scale;
     const baseY = y + size * 0.45;
-
-    if (depth <= 0) {
-        ctx.drawImage(sprite.frame, x - width / 2, baseY - height, width, height);
-        return;
-    }
-
-    ctx.save();
-    ctx.globalAlpha *= 0.24 * depth;
-    ctx.fillStyle = "#05080d";
-    ctx.beginPath();
-    ctx.ellipse(x, baseY, width * 0.42, Math.max(1, size * 0.16 * stretchY), 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // More slices smooth the parallax: every step is tiny and the baked
-    // overlap keeps bands touching, so the model stays one continuous volume.
-    const steps = Math.max(1, sprite.layers.length - 1);
-    const lift = size * 0.1 * depth * stretchY / steps;
-    const drift = size * 0.06 * depth / steps;
-    for (let i = 0; i < sprite.layers.length; i++) {
-        const layer = sprite.layers[i];
-        const sliceHeight = layer.canvas.height * scaleY;
-        const dx = x - width / 2 + i * drift;
-        const dy = baseY - height + layer.top * scaleY - i * lift;
-        ctx.drawImage(layer.canvas, dx, dy, width, sliceHeight);
-    }
+    ctx.drawImage(sprite.frame, x - width / 2, baseY - height, width, height);
 }

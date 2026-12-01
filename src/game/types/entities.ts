@@ -7,16 +7,21 @@ import type { PolicyCategory, Policies, PolicyTransition } from "./policy.ts";
 export interface StateRegion {
     readonly id: number;
     readonly name: string;
-    /** Controls access to state buildings, not ownership of the other provinces. */
+    /** State capital; its owner is the owner of the whole state. */
     readonly center: number;
     readonly provinces: number[];
     readonly culture: number;
-    buildings: ("farm" | "admin")[];
+    /** State cultivation: fort raises battlefield width, admin raises stability. */
+    buildings: ("admin" | "fort")[];
+    /** Cached count of province factories in this state; kept in sync by production. */
     factories: number;
-    /** Factories assigned to production; the rest are construction workers. */
+    /** Cached count of factories assigned to production. */
     prodFactories: number;
-    /** 0–8; applies to members controlled by the center's owner. */
+    /** 0–8; applies to all provinces in the state. */
     infrastructure: number;
+    /** Cached total HP/max HP of the state-bound garrison units. */
+    garrison: number;
+    garrisonMax: number;
 }
 
 export interface Nation {
@@ -42,30 +47,24 @@ export interface Nation {
     alive: boolean;
 }
 
-/** 0 = no deposit; 1–3 = mine richness used by the production chain. */
+/** 0 = no deposit; 1–3 = richness used by the production chain. Raw and food roll independently. */
 export interface ProvinceDeposits {
     raw: number;
+    food: number;
 }
 
-/** Provincial army posture: auto attacks when stronger, defend never starts a fight. */
-export type ProvinceStance = "auto" | "defend" | "attack";
-
+/** Provinces have no defence stat; their biome only feeds state battle terrain modifiers. */
 export interface Province {
     readonly site: number;
     name: string;
-    /** Actual controller; changes province by province in war. */
+    /** Follows the owning state; all provinces flip together on state capture. */
     owner: number;
     legalOwner: number;
     isCity: boolean;
     isCapital: boolean;
     /** Visible settlement on the map; cities and capitals always carry one. */
     hasSettlement: boolean;
-    garrison: number;
-    garrisonMax: number;
-    /** Posture of this province's field troops; omitted fixtures default to auto. */
-    stance?: ProvinceStance;
     income: number;
-    defense: number;
     /** 1–6; feeds manpower income and caps. */
     population: number;
     /** Original owner at world gen; NEUTRAL for neutral land. */

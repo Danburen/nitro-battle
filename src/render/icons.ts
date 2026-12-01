@@ -1,7 +1,7 @@
 /**
  * Canvas icon cache. External SVGs are loaded once, then rasterised once per
  * (icon, ink, size) into a tinted tile so the map can stamp them cheaply.
- * The UI reaches the same artwork through CSS masks (`ui/text.ts`).
+ * The UI reaches the same artwork through CSS masks (`common/text/text.ts`).
  */
 const ICON_DIR = "./assets/icons/";
 

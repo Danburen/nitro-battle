@@ -2,9 +2,9 @@ import { nationDisplayColor } from "../../game/access.ts";
 import type { GameState } from "../../game/types/state.ts";
 import { daysUntilVictory, victoryStandings, VICTORY_DAY_LIMIT } from "../../game/victory.ts";
 import { t } from "../../i18n/index.ts";
-import { html } from "../text.ts";
+import { html } from "../../common/text/text.ts";
 import { helpButton } from "../panel.ts";
-import { gameHtml, resolveTexts, trustedParts } from "../view.ts";
+import { gameHtml, resolveTexts, trustedParts } from "../../common/dom/view.ts";
 
 /**
  * Countdown and live score race at the top of the statistics tab. The leader is

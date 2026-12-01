@@ -2,7 +2,7 @@ import type { GameEngine } from "../game/engine.ts";
 import type { BuildingKind } from "../game/types/building.ts";
 import type { SoundManager } from "../audio/index.ts";
 import type { ConfirmSpec } from "./confirm.ts";
-import type { ColorMode } from "../render/types.ts";
+import type { ColorMode, MapMode } from "../render/types.ts";
 
 /** Panels docked in the left shell, owned by GameUI's tab orchestrator. */
 export type TabId = "deploy" | "construction" | "policy" | "diplomacy" | "trade" | "expansion" | "stats";
@@ -43,8 +43,11 @@ export interface UIContext {
 export interface UICallbacks {
     onNewGame: () => void;
     onRestart: () => void;
+    onExportSave: () => void;
+    onImportSave: () => void;
     onHome: () => void;
-    onMapMode: (mode: "province" | "state") => void;
+    onMainMenu: () => void;
+    onMapMode: (mode: MapMode) => void;
     onColorMode: (color: ColorMode) => void;
     onDeepZoom: (value: number) => void;
     getColorMode: () => ColorMode;
@@ -52,6 +55,8 @@ export interface UICallbacks {
     onShowFps: (on: boolean) => void;
     getShowFps: () => boolean;
     onConstructionView: (kind: BuildingKind | null) => void;
+    /** Amber ＋ hints on empty own states are shown only while assigning or transferring. */
+    onAssignmentHints: (on: boolean) => void;
     onClaimFocus: (stateId: number | null) => void;
     onClaimsOverlay: (on: boolean) => void;
     onCenterSite: (site: number) => void;

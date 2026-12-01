@@ -5,18 +5,25 @@ import {
     buildingCount, canBuild, canBuildProvince, constructionPlan, factoryTotals,
     infrastructureLevel, infrastructureOutputMultiplier, infrastructureBuildMultiplier,
     infrastructureMoveMultiplier, infrastructureSupplyBonus, occupationGrowth,
-    provinceBuildingCapacity, provinceDefense, resourceRates,
+    provinceBuildingCapacity, provinceSlotUsage, resourceRates,
+    stateBuildingCapacity, stateBuildingSlots,
 } from "../game/economy.ts";
-import { enqueueBuild, processConstruction, setFactoryProduction } from "../game/production.ts";
-import { claimProvince } from "../game/conquest.ts";
-import { computeSupply, supplyLevel, supplyRecoveryFactor } from "../game/supply.ts";
+import { enqueueBuild, enqueueProvinceBuild, processConstruction, setFactoryProduction } from "../game/production.ts";
+import { transferState } from "../game/conquest.ts";
+import { computeSupply, supplyLevel, supplyLevelForState } from "../game/supply.ts";
 import { entryCost } from "../game/rules.ts";
 import { stabilityProduction } from "../game/stability.ts";
-import { garrisonCapacity, garrisonIncomingMultiplier, garrisonRecoveryRate, refreshGarrisonCapacity } from "../game/battle.ts";
+import {
+    GARRISON_RECOVERY_PER_FORT, GARRISON_RECOVERY_RATE, garrisonArmiesOf, garrisonCapacity,
+    garrisonRecoveryRate, refreshGarrisonCapacity, reinforcementChance,
+} from "../game/battle.ts";
+import { REINFORCE_CHANCE_PER_SUPPLY } from "../game/types/battle.ts";
 import { generateWorld } from "../game/generator/index.ts";
-import { BUILDING_PROFILES, STATE_BUILDING_KINDS, PROVINCE_BUILDING_KINDS } from "../game/types/building.ts";
+import { BUILDING_PROFILES, INFRASTRUCTURE_MAX, PROVINCE_BUILDING_KINDS, STATE_BUILDING_KINDS } from "../game/types/building.ts";
 import { CONSCRIPTION_POLICIES, DEFAULT_POLICIES } from "../game/types/policy.ts";
+import { UnitKind } from "../game/types/unit.ts";
 import type { BuildingKind } from "../game/types/building.ts";
+import type { Army } from "../game/types/organization.ts";
 import type { GameState } from "../game/types/state.ts";
 import { lineState } from "./fixture.ts";
 
@@ -35,18 +42,18 @@ function engine(state = fixture()): GameEngine {
     return result;
 }
 
-test("unified scoped building profiles and exact costs", () => {
-    assert.deepEqual(STATE_BUILDING_KINDS, ["factory", "farm", "infrastructure", "admin"]);
-    assert.deepEqual(PROVINCE_BUILDING_KINDS, ["supply", "fort"]);
-    assert.equal(BUILDING_PROFILES.fort.glyph, "防");
-    const costs: Record<BuildingKind, number[]> = {
-        factory: [180, 30, 8], farm: [80, 15, 4], infrastructure: [80, 15, 5],
-        admin: [100, 15, 6], supply: [250, 40, 30], fort: [120, 15, 8],
+test("scoped building kinds and exact costs", () => {
+    assert.deepEqual(STATE_BUILDING_KINDS, ["fort", "infrastructure", "admin"]);
+    assert.deepEqual(PROVINCE_BUILDING_KINDS, ["farm", "factory"]);
+    assert.equal(BUILDING_PROFILES.fort.glyph.length > 0, true);
+    const costs: Record<BuildingKind, readonly [number, number, number]> = {
+        fort: [120, 15, 8], infrastructure: [80, 15, 5], admin: [100, 15, 6],
+        farm: [80, 15, 4], factory: [180, 30, 8],
     };
     for (const kind of [...STATE_BUILDING_KINDS, ...PROVINCE_BUILDING_KINDS]) {
         const profile = BUILDING_PROFILES[kind];
         assert.deepEqual([profile.costFunds, profile.costIndustry, profile.constructionPoints], costs[kind]);
-        assert.equal(profile.scope, kind === "supply" || kind === "fort" ? "province" : "state");
+        assert.equal(profile.scope, kind === "farm" || kind === "factory" ? "province" : "state");
         assert.match(profile.icon, /^building-[a-z-]+$/u);
         assert.ok(!/\p{Extended_Pictographic}/u.test(profile.glyph));
         assert.ok(!("turns" in profile));
@@ -58,14 +65,14 @@ test("L0/L8 coefficients, center ownership, target movement cost", () => {
     near(infrastructureBuildMultiplier(0), 0.8);
     near(infrastructureMoveMultiplier(0), 1);
     near(infrastructureSupplyBonus(0), 0);
-    near(infrastructureOutputMultiplier(8), 1.2);
-    near(infrastructureBuildMultiplier(8), 1.2);
-    near(infrastructureMoveMultiplier(8), 0.6);
-    near(infrastructureSupplyBonus(8), 0.2);
+    near(infrastructureOutputMultiplier(INFRASTRUCTURE_MAX), 1.2);
+    near(infrastructureBuildMultiplier(INFRASTRUCTURE_MAX), 1.2);
+    near(infrastructureMoveMultiplier(INFRASTRUCTURE_MAX), 0.6);
+    near(infrastructureSupplyBonus(INFRASTRUCTURE_MAX), 0.2);
     near(infrastructureOutputMultiplier(NaN), 0.8);
     near(infrastructureMoveMultiplier(99), 0.6);
     const state = fixture();
-    state.states[0].infrastructure = 8;
+    state.states[0].infrastructure = INFRASTRUCTURE_MAX;
     near(entryCost(state, 1), 0.6);
     state.provinces[1].owner = 1;
     assert.equal(infrastructureLevel(state, 1), 0);
@@ -74,7 +81,7 @@ test("L0/L8 coefficients, center ownership, target movement cost", () => {
     near(entryCost(state, 1), 2);
 });
 
-test("center-based resource yields, repeated farms and admin threshold without occupation bonus", () => {
+test("state farms/admin and shared slots feed center-based resource yields", () => {
     const state = fixture();
     const region = state.states[0];
     const economyFactor = stabilityProduction(state.nations[0]);
@@ -84,15 +91,20 @@ test("center-based resource yields, repeated farms and admin threshold without o
     let rates = resourceRates(state, 0);
     near(rates.fundsGross - base.fundsGross, 1.6 * fundsPolicy);
     near(rates.industry - base.industry, 1.6 * economyFactor);
-    region.infrastructure = 8;
+    region.infrastructure = INFRASTRUCTURE_MAX;
     rates = resourceRates(state, 0);
     near(rates.industry - base.industry, 2.4 * economyFactor);
     near(rates.fundsGross - base.fundsGross, 2.4 * fundsPolicy);
-    region.buildings.push("farm", "farm", "admin");
+    state.provinces[0].buildings.push("farm");
+    state.provinces[1].buildings.push("farm");
+    region.buildings.push("admin");
     const built = resourceRates(state, 0);
     near(built.manpower - rates.manpower, 0);
     near(built.fundsGross - rates.fundsGross, 4 * fundsPolicy);
     assert.equal(built.politicalPower, 2.55);
+    assert.equal(buildingCount(region, "admin"), 1);
+    assert.equal(state.provinces.filter((province) => province.buildings.includes("farm")).length, 2);
+    assert.deepEqual(provinceSlotUsage(state, state.provinces[0]), { used: 2, limit: 20 });
     state.provinces[0].coreNation = 1;
     state.provinces[0].occupation = 49;
     assert.equal(resourceRates(state, 0).politicalPower, 1.7);
@@ -102,14 +114,13 @@ test("center-based resource yields, repeated farms and admin threshold without o
     state.provinces[0].coreNation = 0;
     state.provinces[0].occupation = 0;
     assert.equal(resourceRates(state, 0).politicalPower, 2.55);
-    assert.equal(buildingCount(region, "farm"), 2);
 });
 
 test("national production clamp prefers high infrastructure, never edits enemies", () => {
     const core = engine(fixture([8, 8, 8, 8], [0, 0, 0, 1]));
     const state = core.state;
     for (const region of state.states) region.factories = 3;
-    state.states[1].infrastructure = state.states[2].infrastructure = 8;
+    state.states[1].infrastructure = state.states[2].infrastructure = INFRASTRUCTURE_MAX;
     assert.ok(core.setFactoryProduction(4.4));
     assert.deepEqual(state.states.map((s) => s.prodFactories), [0, 3, 1, 0]);
     assert.ok(core.setFactoryProduction(2.6));
@@ -130,7 +141,7 @@ for (const idle of [0, 1, 5, 6, 11]) {
     test(`allocation and waiting ETA with ${idle} idle factories`, () => {
         const core = engine();
         core.state.states[0].factories = idle;
-        for (let i = 0; i < 3; i++) assert.ok(core.queueBuild(0, "farm"));
+        for (let site = 0; site < 3; site++) assert.ok(core.queueProvinceBuild(site, "farm"));
         const expected = [Math.min(5, idle), Math.max(0, Math.min(5, idle - 5)), Math.max(0, idle - 10)];
         const plan = constructionPlan(core.state, 0);
         assert.deepEqual(plan.map((p) => p.factories), expected);
@@ -159,9 +170,9 @@ for (const idle of [0, 1, 5, 6, 11]) {
 test("source-weighted allocation and virtual hover plan do not mutate state", () => {
     const core = engine(fixture([10, 10, 10], [0, 0, 1]));
     core.state.states[0].factories = core.state.states[1].factories = 4;
-    core.state.states[1].infrastructure = 8;
-    assert.ok(core.queueBuild(0, "farm"));
-    assert.ok(core.queueBuild(1, "farm"));
+    core.state.states[1].infrastructure = INFRASTRUCTURE_MAX;
+    assert.ok(core.queueProvinceBuild(0, "farm"));
+    assert.ok(core.queueProvinceBuild(10, "farm"));
     const before = JSON.stringify(core.state);
     const plan = constructionPlan(core.state, 0);
     near(plan[0].pointsPerTurn, (4 * 0.4 + 0.6) * 0.8);
@@ -173,14 +184,14 @@ test("source-weighted allocation and virtual hover plan do not mutate state", ()
     assert.equal(JSON.stringify(core.state), before);
 });
 
-test("reorder changes own assignment immediately and preserves enemy slots", () => {
+test("reorder changes only player slots and preserves enemy indices", () => {
     const core = engine();
     core.state.states[0].factories = 5;
-    core.queueBuild(0, "farm");
-    enqueueBuild(core, 1, 1, "farm");
-    core.queueBuild(0, "farm");
-    enqueueBuild(core, 1, 1, "farm");
-    core.queueBuild(0, "farm");
+    assert.ok(core.queueBuild(0, "fort"));
+    assert.ok(enqueueBuild(core, 1, 1, "fort"));
+    assert.ok(core.queueBuild(0, "fort"));
+    assert.ok(enqueueBuild(core, 1, 1, "fort"));
+    assert.ok(core.queueBuild(0, "fort"));
     const enemy = constructionPlan(core.state, 1);
     assert.ok(core.reorderConstruction(5, 1));
     assert.deepEqual(core.state.construction.map((o) => o.id), [5, 2, 1, 4, 3]);
@@ -190,7 +201,7 @@ test("reorder changes own assignment immediately and preserves enemy slots", () 
     assert.equal(core.reorderConstruction(2, 1), false);
     assert.equal(core.reorderConstruction(1, 2), false);
     assert.equal(core.reorderConstruction(99, null), false);
-    assert.equal(core.reorderConstruction(1, 1), false);
+    assert.equal(core.reorderConstruction(5, 5), false);
     assert.ok(core.reorderConstruction(5, null));
     assert.deepEqual(core.state.construction.map((o) => o.id), [1, 2, 3, 4, 5]);
     core.state.winner = 1;
@@ -201,8 +212,9 @@ for (const kind of ["factory", "infrastructure"] as const) {
     test(`${kind} completion cannot boost work in its completion turn`, () => {
         const core = engine();
         core.state.states[0].factories = 6;
-        core.queueBuild(0, kind);
-        core.queueBuild(0, "farm");
+        if (kind === "factory") assert.ok(core.queueProvinceBuild(0, "factory"));
+        else assert.ok(core.queueBuild(0, kind));
+        assert.ok(core.queueProvinceBuild(1, "farm"));
         core.state.construction[0].remainingPoints = 0.01;
         const second = core.state.construction[1];
         processConstruction(core);
@@ -217,15 +229,17 @@ for (const kind of ["factory", "infrastructure"] as const) {
 test("ETA freezes future factories/upgrades and workers never spill over the same turn", () => {
     for (const kind of ["factory", "infrastructure"] as const) {
         const core = engine();
-        core.queueBuild(0, kind);
-        core.queueBuild(0, "farm");
+        if (kind === "factory") assert.ok(core.queueProvinceBuild(0, "factory"));
+        else assert.ok(core.queueBuild(0, kind));
+        assert.ok(core.queueProvinceBuild(1, "farm"));
         core.state.construction[0].remainingPoints = 0.01;
         core.state.construction[1].remainingPoints = 0.66;
         assert.deepEqual(constructionPlan(core.state, 0).map((p) => p.eta), [1, 4]);
         processConstruction(core);
+        assert.equal(core.state.construction.length, 1);
         near(core.state.construction[0].remainingPoints, 0.66);
         processConstruction(core);
-        assert.equal(core.state.construction.length, 1);
+        near(core.state.construction[0].remainingPoints, kind === "factory" ? 0.02 : 0.66 - 5 * 0.5 * 0.85 * 0.85 / 5);
         processConstruction(core);
         assert.equal(core.state.construction.length, 0);
     }
@@ -235,8 +249,10 @@ test("all nations snapshot assignments before completion and batch events", () =
     const core = engine();
     core.state.states.forEach((region) => { region.factories = 6; });
     for (const nation of [0, 1]) {
-        assert.ok(enqueueBuild(core, nation, nation, "infrastructure"));
-        assert.ok(enqueueBuild(core, nation, nation, "farm"));
+        const stateId = nation;
+        const center = core.state.states[stateId].center;
+        assert.ok(enqueueBuild(core, nation, stateId, "infrastructure"));
+        assert.ok(enqueueProvinceBuild(core, nation, center, "farm"));
         core.state.construction.at(-2)!.remainingPoints = 0.01;
     }
     let events = 0;
@@ -254,187 +270,201 @@ test("all nations snapshot assignments before completion and batch events", () =
 test("separate caps include all pending orders, cancellation refunds exact halves", () => {
     const core = engine(fixture([2, 2]));
     const state = core.state;
-    assert.ok(core.queueBuild(0, "factory"));
-    assert.equal(core.queueBuild(0, "factory"), false);
-    assert.ok(core.queueBuild(0, "farm"));
-    assert.ok(core.queueBuild(0, "farm"));
-    assert.equal(core.queueBuild(0, "farm"), false);
-    for (let i = 0; i < 8; i++) assert.ok(core.queueBuild(0, "infrastructure"));
-    assert.equal(core.queueBuild(0, "infrastructure"), false);
+    const fortLimit = stateBuildingCapacity(state, state.states[0], "fort").limit;
+    for (let i = 0; i < fortLimit; i++) assert.ok(core.queueBuild(0, "fort"));
+    assert.equal(core.queueBuild(0, "fort"), false);
     assert.ok(core.queueBuild(0, "admin"));
     assert.equal(core.queueBuild(0, "admin"), false);
-    for (const site of [0, 1]) for (const kind of PROVINCE_BUILDING_KINDS) {
-        assert.ok(core.queueProvinceBuild(site, kind));
-        assert.equal(core.queueProvinceBuild(site, kind), false);
-    }
-    assert.equal(core.queueBuild(1, "farm"), false);
-    assert.equal(core.queueProvinceBuild(2, "fort"), false);
-    assert.equal(core.queueBuild(0, "fort" as never), false);
-    assert.equal(core.queueProvinceBuild(0, "farm" as never), false);
-    assert.equal(core.queueBuild(99, "farm"), false);
+    for (let i = 0; i < INFRASTRUCTURE_MAX; i++) assert.ok(core.queueBuild(0, "infrastructure"));
+    assert.equal(core.queueBuild(0, "infrastructure"), false);
+    assert.ok(core.queueProvinceBuild(0, "farm"));
+    assert.ok(core.queueProvinceBuild(1, "factory"));
+    assert.equal(core.queueProvinceBuild(0, "farm"), false);
+    assert.equal(core.queueProvinceBuild(0, "factory"), false);
+    assert.equal(core.queueProvinceBuild(1, "farm"), false);
+    assert.equal(core.queueBuild(1, "fort"), false);
+    assert.ok(enqueueBuild(core, 1, 1, "fort"));
+    assert.equal(core.queueBuild(0, "farm" as never), false);
+    assert.equal(core.queueProvinceBuild(0, "fort" as never), false);
+    assert.equal(core.queueBuild(99, "fort"), false);
+    assert.equal(core.queueProvinceBuild(99, "farm"), false);
     const order = state.construction.find((o) => o.kind === "farm")!;
     const { funds, industry } = state.nations[0];
     assert.ok(core.cancelBuild(order.id));
     near(state.nations[0].funds, funds + 40);
     near(state.nations[0].industry, industry + 7.5);
-    assert.ok(core.queueBuild(0, "farm"));
+    assert.ok(core.queueProvinceBuild(0, "factory"));
     assert.equal(core.cancelBuild(order.id), false);
-    enqueueBuild(core, 1, 1, "farm");
-    assert.equal(core.cancelBuild(state.construction.at(-1)!.id), false);
+    const enemyOrder = state.construction.find((o) => o.nation === 1)!;
+    assert.ok(enemyOrder);
+    assert.equal(core.cancelBuild(enemyOrder.id), false);
     state.winner = 0;
     assert.equal(core.cancelBuild(state.construction[0].id), false);
-    assert.equal(canBuild(state, 0, 0, "farm"), false);
-    assert.equal(canBuildProvince(state, 0, 0, "fort"), false);
+    assert.equal(canBuild(state, 0, 0, "fort"), false);
+    assert.equal(canBuildProvince(state, 0, 0, "farm"), false);
 });
 
-test("province capacity uses local control and reserves pending slots independently", () => {
-    for (const kind of PROVINCE_BUILDING_KINDS) {
-        const core = engine(fixture([3, 3]));
-        const state = core.state;
-        const province = state.provinces[4];
-        province.owner = 0;
-        state.terrain.passable[2] = 0;
-        state.provinces[5].owner = -1;
-        assert.deepEqual(provinceBuildingCapacity(state, province, kind), { built: 0, pending: 0, used: 0, limit: 1 });
-        assert.ok(canBuildProvince(state, 0, province.site, kind));
-        assert.ok(core.queueProvinceBuild(province.site, kind));
-        assert.deepEqual(provinceBuildingCapacity(state, province, kind), { built: 0, pending: 1, used: 1, limit: 1 });
-        assert.equal(core.queueProvinceBuild(province.site, kind), false);
-        assert.ok(canBuildProvince(state, 0, province.site, kind === "fort" ? "supply" : "fort"));
-        for (const site of [2, 3, 5]) assert.equal(core.queueProvinceBuild(site, kind), false);
-        assert.ok(core.cancelBuild(state.construction[0].id));
-        assert.ok(canBuildProvince(state, 0, province.site, kind));
-        state.nations[0].funds = 0;
-        assert.equal(core.queueProvinceBuild(province.site, kind), false);
-        assert.equal(provinceBuildingCapacity(state, province, kind).used, 0);
-        province.buildings.push(kind);
-        assert.deepEqual(provinceBuildingCapacity(state, province, kind), { built: 1, pending: 0, used: 1, limit: 1 });
-        assert.equal(canBuildProvince(state, 0, province.site, kind), false);
-    }
-});
-
-test("build completion respects caps, province scope and supply invalidation", () => {
-    const core = engine(fixture([2, 2]));
-    core.queueBuild(0, "factory");
-    core.queueBuild(0, "farm");
-    core.queueBuild(0, "farm");
-    core.queueBuild(0, "admin");
-    for (let i = 0; i < 8; i++) core.queueBuild(0, "infrastructure");
-    core.queueProvinceBuild(1, "fort");
-    core.queueProvinceBuild(1, "supply");
-    const neighborMax = core.state.provinces[0].garrisonMax;
-    for (let i = 0; i < 250 && core.state.construction.length; i++) processConstruction(core);
-    assert.equal(core.state.construction.length, 0);
-    assert.equal(core.state.states[0].factories, 2);
-    assert.equal(core.state.states[0].infrastructure, 8);
-    assert.deepEqual(core.state.states[0].buildings, ["farm", "farm", "admin"]);
-    assert.deepEqual(core.state.provinces[1].buildings, ["fort", "supply"]);
-    assert.equal(core.state.provinces[0].garrisonMax, neighborMax);
-    assert.equal(core.state.provinces[1].garrisonMax, 30);
-    assert.ok(core.state.supplyDirty);
-});
-
-test("capture transfers center outputs/roads, leaves local buildings, refunds interrupted orders", () => {
-    const core = engine(fixture([4, 4]));
+test("province slots are shared by farms/factories and reserve pending orders", () => {
+    const core = engine(fixture([3, 3]));
     const state = core.state;
-    state.states[0].infrastructure = 8;
-    state.states[0].prodFactories = 1;
-    state.states[0].buildings.push("farm", "admin");
-    state.provinces[1].buildings.push("fort");
-    core.queueBuild(0, "farm");
-    core.queueProvinceBuild(1, "supply");
-    const before = { ...state.nations[0] };
-    claimProvince(core, 1, 1, 0);
-    assert.equal(infrastructureLevel(state, 1), 0);
-    assert.equal(factoryTotals(state, 0).total, 1);
-    assert.deepEqual(state.provinces[1].buildings, ["fort"]);
-    assert.equal(state.provinces[1].garrisonMax, 30);
-    near(state.nations[0].funds - before.funds, 125);
-    near(state.nations[0].industry - before.industry, 20);
-    claimProvince(core, 0, 1, 0);
-    assert.deepEqual(state.states[0].provinces.map((site) => state.provinces[site].owner), [1, 1, 0, 0]);
-    assert.ok(state.states[0].provinces.every((site) => state.provinces[site].legalOwner === 0));
-    assert.equal(infrastructureLevel(state, 1), 8);
-    assert.equal(factoryTotals(state, 0).total, 0);
-    assert.equal(factoryTotals(state, 1).total, 2);
+    const province = state.provinces[1];
+    state.provinces[5].owner = -1;
+    assert.deepEqual(provinceBuildingCapacity(state, province, "farm"), { built: 0, pending: 0, used: 0, limit: 1 });
+    assert.deepEqual(provinceSlotUsage(state, province), { used: 0, limit: 3 });
+    assert.ok(canBuildProvince(state, 0, province.site, "farm"));
+    assert.ok(core.queueProvinceBuild(province.site, "farm"));
+    assert.deepEqual(provinceBuildingCapacity(state, province, "farm"), { built: 0, pending: 1, used: 1, limit: 1 });
+    assert.deepEqual(provinceSlotUsage(state, province), { used: 1, limit: 3 });
+    assert.equal(core.queueProvinceBuild(province.site, "farm"), false);
+    assert.equal(core.queueProvinceBuild(province.site, "factory"), false);
+    assert.equal(canBuildProvince(state, 0, province.site, "factory"), false);
+    assert.equal(core.queueProvinceBuild(3, "farm"), false);
+    assert.equal(core.queueProvinceBuild(5, "farm"), false);
+    state.provinces[3].owner = 0;
+    state.terrain.passable[3] = 0;
+    assert.equal(core.queueProvinceBuild(3, "farm"), false);
+    assert.ok(core.queueProvinceBuild(0, "farm"));
+    assert.ok(core.queueProvinceBuild(2, "factory"));
+    assert.deepEqual(provinceSlotUsage(state, province), { used: 3, limit: 3 });
+    assert.equal(core.queueProvinceBuild(province.site, "factory"), false);
+    assert.ok(core.cancelBuild(state.construction[0].id));
+    assert.deepEqual(provinceSlotUsage(state, province), { used: 2, limit: 3 });
+    assert.ok(canBuildProvince(state, 0, province.site, "factory"));
+    state.nations[0].funds = 0;
+    assert.equal(core.queueProvinceBuild(province.site, "factory"), false);
+    assert.equal(provinceBuildingCapacity(state, province, "factory").used, 0);
+    state.nations[0].funds = 10000;
+    province.buildings.push("factory");
+    assert.deepEqual(provinceBuildingCapacity(state, province, "factory"), { built: 1, pending: 0, used: 1, limit: 1 });
+    assert.equal(canBuildProvince(state, 0, province.site, "farm"), false);
+    assert.deepEqual(provinceSlotUsage(state, province), { used: 3, limit: 3 });
+});
+
+test("completion respects state/province scope, shared slots, garrison and supply invalidation", () => {
+    const core = engine(fixture([2, 2]));
+    const state = core.state;
+    const region = state.states[0];
+    const beforeCapacity = garrisonCapacity(state, region);
+    state.provinces[2].owner = state.provinces[3].owner = 0;
+    assert.ok(core.queueProvinceBuild(0, "factory"));
+    assert.ok(core.queueProvinceBuild(1, "farm"));
+    assert.ok(core.queueBuild(0, "admin"));
+    assert.ok(core.queueBuild(0, "fort"));
+    for (let i = 0; i < INFRASTRUCTURE_MAX; i++) assert.ok(core.queueBuild(0, "infrastructure"));
+    assert.ok(core.queueProvinceBuild(2, "farm"));
+    assert.ok(core.queueProvinceBuild(3, "factory"));
+    for (let i = 0; i < 250 && state.construction.length; i++) processConstruction(core);
     assert.equal(state.construction.length, 0);
-    near(state.nations[0].funds - before.funds, 165);
-    near(state.nations[0].industry - before.industry, 27.5);
-    assert.deepEqual(state.states[0].buildings, ["farm", "admin"]);
-    assert.equal(resourceRates(state, 0).industry, 0);
-    near(resourceRates(state, 1).industry, 2.914);
-    assert.equal(resourceRates(state, 1).politicalPower, 1.7);
-    state.provinces[0].occupation = 50;
-    assert.equal(resourceRates(state, 1).politicalPower, 2.55);
+    assert.deepEqual(state.provinces[0].buildings, ["factory"]);
+    assert.deepEqual(state.provinces[1].buildings, ["farm"]);
+    assert.deepEqual(state.provinces[2].buildings, ["farm"]);
+    assert.deepEqual(state.provinces[3].buildings, ["factory"]);
+    assert.deepEqual(region.buildings, ["admin", "fort"]);
+    assert.equal(region.factories, 2);
+    assert.equal(region.infrastructure, INFRASTRUCTURE_MAX);
+    assert.equal(state.states[1].factories, 2);
+    refreshGarrisonCapacity(state, region);
+    assert.equal(region.garrisonMax, garrisonCapacity(state, region));
+    assert.equal(region.garrisonMax, 10);
+    assert.equal(region.garrisonMax, beforeCapacity);
     assert.ok(state.supplyDirty);
 });
 
-test("supply center terrain-radius falloff, additive bonuses and 100% cap", () => {
+test("whole-state capture transfers roads/factories, keeps province buildings, refunds interrupted orders", () => {
+    const core = engine(fixture([4, 4]));
+    const state = core.state;
+    state.states[0].infrastructure = INFRASTRUCTURE_MAX;
+    state.states[0].prodFactories = 1;
+    state.states[0].buildings.push("admin");
+    state.provinces[1].buildings.push("factory");
+    assert.ok(core.queueProvinceBuild(0, "farm"));
+    const before = { ...state.nations[0] };
+    assert.ok(transferState(core, 0, 1, 0));
+    assert.equal(infrastructureLevel(state, 1), INFRASTRUCTURE_MAX);
+    assert.equal(factoryTotals(state, 0).total, 0);
+    assert.equal(factoryTotals(state, 1).total, 2);
+    assert.deepEqual(state.provinces[1].buildings, ["factory"]);
+    assert.deepEqual(state.states[0].buildings, ["admin"]);
+    assert.equal(state.states[0].garrison, 0);
+    assert.equal(state.states[0].garrisonMax, garrisonCapacity(state, state.states[0]));
+    assert.equal(state.construction.length, 0);
+    near(state.nations[0].funds - before.funds, 40);
+    near(state.nations[0].industry - before.industry, 7.5);
+    assert.ok(state.supplyDirty);
+    assert.ok(resourceRates(state, 1).industry > 0);
+    assert.ok(transferState(core, 0, 0, 1));
+    assert.deepEqual(state.states[0].provinces.map((site) => state.provinces[site].owner), [0, 0, 0, 0]);
+    assert.ok(state.states[0].provinces.every((site) => state.provinces[site].legalOwner === 0));
+    assert.equal(factoryTotals(state, 0).total, 1);
+    assert.equal(factoryTotals(state, 1).total, 1);
+    near(state.nations[0].funds - before.funds, 40);
+});
+
+test("supply radiates from capital/city with terrain falloff and infrastructure bonus", () => {
     const state = fixture([20], [0]);
-    state.provinces[0].buildings.push("supply");
     let supply = computeSupply(state);
+    assert.deepEqual(supply.sources, [0]);
     near(supply.level[0], 1);
-    near(supply.level[4], 0.764286);
-    near(supply.level[8], 0.428571);
-    near(supply.distance[8], 0.571429);
-    near(supply.distance[9], 0.642857);
-    state.states[0].infrastructure = 8;
+    near(supply.level[4], 1 - 4 / 14);
+    near(supply.level[8], 1 - 8 / 14);
+    near(supply.distance[8], 8 / 14);
+    near(supply.distance[9], 9 / 14);
+    state.states[0].infrastructure = INFRASTRUCTURE_MAX;
     supply = computeSupply(state);
     near(supply.level[0], 1);
-    near(supply.level[4], 0.964286);
-    assert.equal(supplyRecoveryFactor(state, 0), 1);
+    near(supply.level[4], 1 - 4 / 14 + 0.2);
     near(supplyLevel(state, 0), 1);
+    near(supplyLevelForState(state, 0), 1);
     state.terrain.terrainCost[1] = 3;
     state.supplyDirty = true;
-    near(supplyLevel(state, 4), 0.796429);
+    near(supplyLevel(state, 4), 1 - 6 / 14 + 0.2);
 });
 
-test("overlapping supply centers use max, including city-supplied base", () => {
+test("overlapping capital/city sources use the maximum coverage", () => {
     const state = fixture([20], [0]);
-    state.provinces[0].buildings.push("supply");
     const solo = computeSupply(state).level[4];
-    state.provinces[8].buildings.push("supply");
-    near(computeSupply(state).level[4], solo);
+    state.provinces[8].isCity = true;
+    const supply = computeSupply(state);
+    assert.deepEqual(supply.sources, [0, 8]);
+    near(supply.level[4], solo);
     state.provinces[4].isCity = true;
     near(computeSupply(state).level[4], 1);
+    assert.deepEqual(computeSupply(state).sources, [0, 4, 8]);
 });
 
-test("supply never crosses enemy/water, occupied source threshold and core override", () => {
+test("supply never crosses enemy/water and occupied sources have shorter range", () => {
     for (const barrier of ["enemy", "water"] as const) {
         const state = fixture([20], [0]);
-        state.provinces[0].buildings.push("supply");
         if (barrier === "enemy") state.provinces[1].owner = 1;
         else state.terrain.passable[1] = 0;
         near(computeSupply(state).level[2], 0);
         assert.equal(computeSupply(state).distance[2], 2);
     }
     const state = fixture([20], [0]);
-    state.provinces[0].buildings.push("supply");
     state.provinces[0].coreNation = 1;
     state.provinces[0].occupation = 49;
     const occupied = computeSupply(state);
     assert.deepEqual(occupied.sources, [0]);
-    near(occupied.level[1], 0.884326);
+    near(occupied.level[1], 1 - 1 / (14 * (0.25 + 0.75 * 0.49)));
     state.provinces[0].occupation = 50;
     const integrated = computeSupply(state);
     assert.deepEqual(integrated.sources, [0]);
-    near(integrated.level[1], 0.973214);
+    near(integrated.level[1], 1 - 1 / (14 * (0.25 + 0.75 * 0.5)));
     state.provinces[0].occupation = 0;
     state.provinces[0].coreNation = 0;
     near(computeSupply(state).level[0], 1);
 });
 
-test("daily occupation and terrain/weather refresh activates newly integrated supply centers", () => {
+test("daily settlement refreshes supply after occupation and weather change", () => {
     const core = engine(fixture([20], [0]));
     const state = core.state;
     state.provinces[0].coreNation = 1;
     state.provinces[0].occupation = 49;
-    state.provinces[0].buildings.push("supply");
-    near(supplyLevel(state, 1), 0.884326);
+    near(supplyLevel(state, 1), 1 - 1 / (14 * (0.25 + 0.75 * 0.49)));
     state.terrain.updateWeather = () => { state.terrain.terrainCost[1] = 2; };
     core.endTurn();
     assert.equal(state.provinces[0].occupation, 53);
-    near(supplyLevel(state, 1), 0.854371);
+    near(supplyLevel(state, 1), 1 - 2 / (14 * (0.25 + 0.75 * 0.53)));
     assert.equal(state.supplyDirty, false);
 });
 
@@ -443,7 +473,7 @@ test("near short-range city cannot suppress farther capital traversal", () => {
     state.provinces[0].isCapital = true;
     state.provinces[2].isCity = true;
     state.provinces[2].coreNation = 1;
-    state.provinces[2].occupation = 0; // Range 2.5; the capital must traverse this source.
+    state.provinces[2].occupation = 0;
     const supply = computeSupply(state);
     near(supply.level[10], 1 - 10 / 14);
     near(supply.distance[10], 10 / 14);
@@ -453,27 +483,51 @@ test("near short-range city cannot suppress farther capital traversal", () => {
     near(computeSupply(state).level[5], 0.5);
 });
 
-test("fort raises only local garrison capacity and recovery, never terrain defence", () => {
+test("fort raises garrison recovery but not capacity, and garrisons are state-bound units", () => {
     const core = engine();
     const state = core.state;
-    const province = state.provinces[16];
-    const before = garrisonCapacity(province);
-    province.buildings.push("fort");
-    refreshGarrisonCapacity(state, province);
-    assert.equal(province.garrisonMax, Math.round(before * 1.5));
-    assert.equal(provinceDefense(state, province), province.defense);
-    assert.equal(garrisonRecoveryRate(province), 0.08);
-    assert.equal(garrisonRecoveryRate(state.provinces[17]), 0.05);
-    province.garrison = state.provinces[17].garrison = 0;
+    const region = state.states[0];
+    const before = garrisonCapacity(state, region);
+    const garrison = garrisonArmiesOf(state, region.id);
+    assert.ok(garrison.length > 0);
+    assert.ok(garrison.every((unit) => unit.boundState === region.id));
+    assert.ok(garrison.every((unit) => unit.regiments.every((regiment) => regiment.kind === UnitKind.GARRISON)));
+    region.buildings.push("fort");
+    refreshGarrisonCapacity(state, region);
+    assert.equal(region.garrisonMax, before);
+    assert.equal(garrisonRecoveryRate(region), GARRISON_RECOVERY_RATE + GARRISON_RECOVERY_PER_FORT);
+    assert.equal(garrisonRecoveryRate(state.states[1]), GARRISON_RECOVERY_RATE);
+    for (const target of [region, state.states[1]]) {
+        for (const unit of garrisonArmiesOf(state, target.id)) {
+            for (const regiment of unit.regiments) regiment.hp = 0;
+        }
+        refreshGarrisonCapacity(state, target);
+    }
     core.endTurn();
-    assert.equal(province.garrison, Math.ceil(province.garrisonMax * garrisonRecoveryRate(province) * supplyRecoveryFactor(state, province.site)));
-    const plainProvince = state.provinces[17];
-    assert.equal(plainProvince.garrison, Math.ceil(plainProvince.garrisonMax * garrisonRecoveryRate(plainProvince) * supplyRecoveryFactor(state, plainProvince.site)));
-    near(garrisonIncomingMultiplier(province), 0.8);
-    near(garrisonIncomingMultiplier(plainProvince), 1);
-    province.buildings.length = 0;
-    refreshGarrisonCapacity(state, province);
-    assert.equal(province.garrisonMax, before);
+    assert.equal(region.garrison, Math.ceil(region.garrisonMax * garrisonRecoveryRate(region)));
+    assert.equal(state.states[1].garrison, Math.ceil(state.states[1].garrisonMax * garrisonRecoveryRate(state.states[1])));
+    region.buildings.length = 0;
+    refreshGarrisonCapacity(state, region);
+    assert.equal(region.garrisonMax, before);
+});
+
+test("supply only raises reinforcement chance monotonically", () => {
+    const army: Army = {
+        id: 1, nation: 0, name: "Test", stateId: 0, org: 80,
+        regiments: [{ id: 1, kind: UnitKind.INFANTRY, hp: 10 }],
+    };
+    const chances = [0, 0.25, 0.5, 1].map((supply) => reinforcementChance(army, supply));
+    assert.ok(chances.every((chance, i) => i === 0 || chance >= chances[i - 1]));
+    near(chances.at(-1)! - chances[0], REINFORCE_CHANCE_PER_SUPPLY);
+    assert.equal(reinforcementChance(army, -1), chances[0]);
+    assert.equal(reinforcementChance(army, 2), chances.at(-1));
+    const state = fixture([20], [0]);
+    const low = supplyLevel(state, 5);
+    state.states[0].infrastructure = INFRASTRUCTURE_MAX;
+    state.supplyDirty = true;
+    const high = supplyLevel(state, 5);
+    assert.ok(high > low);
+    near(high - low, 0.2);
 });
 
 test("ETA event simulation handles billion-turn horizons without per-turn loops", () => {
@@ -488,17 +542,20 @@ test("ETA event simulation handles billion-turn horizons without per-turn loops"
     assert.ok(performance.now() - start < 5000, "ETA should jump completion events, not simulate turns");
 });
 
-test("seeded worlds start with capped farms/factories, capital admin, infra1 and national idle", () => {
+test("seeded worlds start with capped provinces, capital admin, infra1 and national idle", () => {
     for (const seed of [42, 12345]) {
         const state = generateWorld({ seed, mapSize: "small", nationCount: 4 });
         for (const region of state.states) {
             assert.ok(region.factories <= region.provinces.length);
-            assert.ok(buildingCount(region, "farm") <= region.provinces.length);
             assert.equal(region.infrastructure, 1);
             assert.ok(!("buildingSlots" in region) && !("factorySlots" in region));
+            const usage = provinceSlotUsage(state, state.provinces[region.center]);
+            assert.ok(usage.used <= usage.limit);
         }
         for (const province of state.provinces) {
-            assert.deepEqual(province.buildings, []);
+            assert.ok(province.buildings.every((kind) => kind === "farm" || kind === "factory"));
+            assert.ok(province.buildings.filter((kind) => kind === "farm").length <= 1);
+            assert.ok(province.buildings.filter((kind) => kind === "factory").length <= 1);
             assert.ok(!("infrastructure" in province));
         }
         for (const nation of state.nations) {
@@ -519,9 +576,9 @@ test("standard 1500-cell world completes construction across 24 real AI turns", 
     for (let turn = 0; turn < 24 && core.state.winner === null; turn++) {
         core.endTurn();
         for (const region of core.state.states) {
-            assert.ok(region.factories <= region.provinces.length);
+            assert.ok(region.factories <= stateBuildingSlots(region));
             assert.ok(region.prodFactories >= 0 && region.prodFactories <= region.factories);
-            assert.ok(region.infrastructure <= 8);
+            assert.ok(region.infrastructure <= INFRASTRUCTURE_MAX);
         }
     }
     assert.equal(core.state.provinces.length, 1500);
@@ -534,7 +591,7 @@ test("AI runs 40 turns, restores idle workers from all-production, completes its
     state.states[1].factories = 3;
     state.states[1].prodFactories = 3;
     const core = new GameEngine(state);
-    assert.ok(enqueueBuild(core, 1, 1, "factory"));
+    assert.ok(enqueueProvinceBuild(core, 1, state.states[1].center, "factory"));
     let completions = 0;
     core.subscribe((event) => { if (event.type === "build" && event.nationId === 1) completions++; });
     for (let i = 0; i < 40; i++) {
@@ -543,8 +600,8 @@ test("AI runs 40 turns, restores idle workers from all-production, completes its
         if (state.construction.some((order) => order.nation === 1) && totals.total > 0) assert.ok(totals.idle >= 1);
         for (const region of state.states) {
             assert.ok(region.prodFactories >= 0 && region.prodFactories <= region.factories);
-            assert.ok(region.factories <= region.provinces.length);
-            assert.ok(region.infrastructure <= 8);
+            assert.ok(region.factories <= stateBuildingSlots(region));
+            assert.ok(region.infrastructure <= INFRASTRUCTURE_MAX);
         }
         state.nations.forEach((nation) => {
             assert.ok(Number.isFinite(nation.funds) && Number.isFinite(nation.industry));

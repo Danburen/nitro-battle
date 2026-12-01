@@ -1,5 +1,5 @@
-import { escapeHtml, html, iconMaskStyle } from "./text.ts";
-import { renderUiView, trustedParts } from "./view.ts";
+import { escapeHtml, html, iconMaskStyle } from "../common/text/text.ts";
+import { renderUiView, trustedParts } from "../common/dom/view.ts";
 
 export interface LegendIcon {
     /** External SVG name in `public/assets/icons/`. */

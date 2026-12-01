@@ -1,5 +1,7 @@
 import { GameCore } from "./core.ts";
-import { clearProvinceTroops as clearProvinceTroopsOf, disbandRegiment, recruitRegiment, setProvinceStance as setProvinceStanceOf } from "./provinceArmy.ts";
+import { assignLegion as assignLegionOf, cancelUnitOrder as cancelUnitOrderOf, disbandRegiment, recruitRegiment, transferLegion as transferLegionOf } from "./stateArmies.ts";
+import type { TransferOutcome } from "./stateArmies.ts";
+import { beginBattle } from "./stateBattle.ts";
 import { cancelDiplomaticAction, claimState, cancelClaim, prepareDiplomaticAction, proposePeace, respondPeace, startWar } from "./diplomacy.ts";
 import { enforceWarGoal } from "./settlement.ts";
 import { respondDiplomaticRequest as respondDiplomaticRequestOf } from "./requestHandlers.ts";
@@ -17,7 +19,7 @@ import {
     setFactoryProduction,
 } from "./production.ts";
 import { endTurn } from "./turn.ts";
-import type { ProvinceStance } from "./types/entities.ts";
+import { RESERVE_STATE } from "./types/organization.ts";
 import type { StateBuildingKind, ProvinceBuildingKind } from "./types/building.ts";
 import type { DiplomaticActionKind } from "./types/diplomacy.ts";
 import type { GameState } from "./types/state.ts";
@@ -25,6 +27,7 @@ import type { PolicyCategory } from "./types/policy.ts";
 import type { TradeKind, TradeTransfer } from "./types/trade.ts";
 import type { UnitKind } from "./types/unit.ts";
 import { generateWorld } from "./generator/index.ts";
+import type { RuntimeRandomState } from "./save/types.ts";
 
 /** Public facade: every command delegates to its domain module. */
 export class GameEngine extends GameCore {
@@ -32,22 +35,44 @@ export class GameEngine extends GameCore {
         return new GameEngine(generateWorld({ seed, mapSize, nationCount }));
     }
 
-    // ---- province-level troops (game/provinceArmy.ts) ----
-
-    recruitUnit(kind: UnitKind, site: number): boolean {
-        return recruitRegiment(this, 0, kind, site);
+    static restore(state: GameState, rng: RuntimeRandomState): GameEngine {
+        const engine = new GameEngine(state);
+        engine.restoreRandom(rng);
+        return engine;
     }
 
-    setProvinceStance(site: number, stance: ProvinceStance): boolean {
-        return setProvinceStanceOf(this, site, stance);
+    // ---- state-level units (game/stateArmies.ts, game/stateBattle.ts) ----
+
+    /** Recruit into the national reserve. */
+    recruitUnit(kind: UnitKind): boolean {
+        return recruitRegiment(this, 0, kind);
     }
 
-    clearProvinceTroops(site: number): boolean {
-        return clearProvinceTroopsOf(this, site);
+    assignLegion(armyId: number, stateId: number): boolean {
+        return assignLegionOf(this, armyId, stateId);
     }
 
-    disbandRegiment(site: number, kind: UnitKind): boolean {
-        return disbandRegiment(this, site, kind);
+    recallLegion(armyId: number): boolean {
+        return assignLegionOf(this, armyId, RESERVE_STATE);
+    }
+
+    /** Drag-transfer queues a batch from the source state into free neighbouring slots. */
+    transferLegion(armyId: number, stateId: number): TransferOutcome | null {
+        return transferLegionOf(this, armyId, stateId);
+    }
+
+    disbandRegiment(armyId: number, kind: UnitKind): boolean {
+        return disbandRegiment(this, armyId, kind);
+    }
+
+    /** Cancel a queued deploy / assign / transfer order before the day break. */
+    cancelUnitOrder(orderId: number): boolean {
+        return cancelUnitOrderOf(this, orderId);
+    }
+
+    /** Open or join a state-level assault from adjacent own states; reserve only reinforces. */
+    attackState(stateId: number): number | null {
+        return beginBattle(this, 0, stateId);
     }
 
     // ---- production (game/production.ts) ----

@@ -1,10 +1,12 @@
 /** Shared deterministic state fixtures for regression tests (no DOM, no renderer). */
 import { Biome, BiomeMap } from "../game/terrain/biome.ts";
+import { garrisonArmiesOf, initializeGarrison, refreshGarrisonCapacity } from "../game/garrisons.ts";
 import { createRequestCooldown } from "../game/requests.ts";
 import { DEFAULT_POLICIES } from "../game/types/policy.ts";
 import { NEUTRAL } from "../game/types/world.ts";
 import type { Nation, Province, StateRegion } from "../game/types/entities.ts";
 import type { GameState } from "../game/types/state.ts";
+import { MAX_HP } from "../game/types/unit.ts";
 
 export interface FixtureOptions {
     /** Province count of each state, in state order. */
@@ -45,16 +47,16 @@ export function lineState(options: FixtureOptions = {}): GameState {
                 site, name: `P${site}`, owner, legalOwner: owner,
                 isCity: options.cities === true && i === 0, isCapital: false,
                 hasSettlement: options.cities === true && i === 0,
-                garrison: options.garrison ?? 20, garrisonMax: options.garrison ?? 20,
-                income: 4, defense: 1, population: 2,
+                income: 4, population: 2,
                 coreNation: owner, occupation: owner === NEUTRAL ? 0 : 100,
-                buildings: [], deposits: { raw: 0 }, stateId: id,
-                stance: "auto",
+                buildings: [], deposits: { raw: 0, food: 0 }, stateId: id,
             });
         }
+        const garrison = options.garrison ?? 20;
         states.push({
             id, name: `S${id}`, center, provinces: members, culture: 0,
             buildings: [], factories: 1, prodFactories: 0, infrastructure: 0,
+            garrison, garrisonMax: garrison,
         });
     }
 
@@ -75,8 +77,14 @@ export function lineState(options: FixtureOptions = {}): GameState {
     const count = provinces.length;
     const step = options.cells ? 100 : 1;
     const domain = options.cells
-        ? { width: count * 100, height: 600, periodicX: true, periodicY: true }
-        : { width: count + 1, height: 10 };
+        ? {
+            width: count * 100, height: 600,
+            periodicX: true, periodicY: false,
+        }
+        : {
+            width: count + 1, height: 10,
+            periodicX: true, periodicY: false,
+        };
     const sites = provinces.map((province) => ({
         id: province.site, x: province.site * step + step / 2, y: options.cells ? 200 : 0,
     }));
@@ -101,10 +109,10 @@ export function lineState(options: FixtureOptions = {}): GameState {
     terrain.terrainCost.fill(1);
     terrain.biome.fill(Biome.PLAINS);
 
-    return {
+    const result: GameState = {
         settings: { seed: options.seed ?? 42, mapSize: "small", nationCount: nations.length },
         graph, terrain, provinces, states, nations,
-        armies: new Map(), armyAt: Array(count).fill(null), construction: [],
+        armies: new Map(), battles: [], construction: [], unitOrders: [],
         supply: null, supplyDirty: true, day: 1, seasonIndex: 0, selected: null,
         war: nationIds.map(() => nationIds.map(() => false)),
         warSince: nationIds.map(() => nationIds.map(() => -1)),
@@ -116,7 +124,23 @@ export function lineState(options: FixtureOptions = {}): GameState {
         requestCooldown: createRequestCooldown(nations.length),
         nextDiplomaticActionId: 1, nextDefensePactId: 1, nextRequestId: 1,
         tradeAgreements: [], nextTradeId: 1,
-        log: [], winner: null, nextArmyId: 1, nextRegimentId: 1, nextConstructionId: 1,
+        log: [], winner: null, nextArmyId: 1, nextBattleId: 1,
+        nextRegimentId: 1, nextConstructionId: 1, nextUnitOrderId: 1,
         stats: { battles: 0, captures: 0, recruited: 0, losses: 0 },
     };
+    for (const region of result.states) {
+        const requested = region.garrison;
+        initializeGarrison(result, region);
+        let remaining = Math.max(0, Math.min(region.garrisonMax, requested));
+        for (const unit of garrisonArmiesOf(result, region.id)) {
+            for (const regiment of unit.regiments) {
+                if (remaining <= 0) break;
+                const restored = Math.min(MAX_HP, remaining);
+                regiment.hp = restored;
+                remaining -= restored;
+            }
+        }
+        refreshGarrisonCapacity(result, region);
+    }
+    return result;
 }

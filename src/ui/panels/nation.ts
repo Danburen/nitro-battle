@@ -2,14 +2,14 @@ import type { GameEngine } from "../../game/engine.ts";
 import type { GameState } from "../../game/types/state.ts";
 import { nationDisplayColor } from "../../game/access.ts";
 import { t } from "../../i18n/index.ts";
-import { html } from "../text.ts";
+import { html } from "../../common/text/text.ts";
 import { PanelShell, panelHead } from "../panel.ts";
 import type { HelpSpec, PanelView } from "../panel.ts";
 import { nationFlagHtmlFor } from "../flags.ts";
 import { nationOverviewBody, emptyNationStats, nationFigures, nationStatSteps, nationStats } from "../nation-info.ts";
 import type { NationStats } from "../nation-info.ts";
 import { runSlices } from "../slices.ts";
-import { scopedTexts, trustedParts } from "../view.ts";
+import { scopedTexts, trustedParts } from "../../common/dom/view.ts";
 import { victoryBanner } from "./victory.ts";
 
 /**

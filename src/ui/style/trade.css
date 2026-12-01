@@ -298,7 +298,7 @@
 
 /* diploMenu.css loads later, so the shared dialog width needs the extra class. */
 .diplo-menu.trade-menu {
-    width: min(920px, 96vw);
+    width: min(760px, 96vw);
     max-height: min(90vh, 820px);
     padding: 14px 16px 16px;
 }

@@ -3,10 +3,10 @@ import { DEFAULT_TERRAIN_PARAMS } from "../game/terrain/biome.ts";
 import { AI_TENDENCY_IDS, tendencyProfileOf } from "../game/ai/tendencies/index.ts";
 import { t } from "../i18n/index.ts";
 import type { MessageKey } from "../i18n/index.ts";
-import { html, iconMaskStyle } from "./text.ts";
-import { tooltipAttrs } from "./tooltip.ts";
-import { renderUiView, resolveTexts, scopedTexts, trustedParts } from "./view.ts";
-import type { UiView } from "./view.ts";
+import { html, iconMaskStyle, rawHtml } from "../common/text/text.ts";
+import { tooltipAttrs } from "../common/dom/tooltip.ts";
+import { renderUiView, resolveTexts, scopedTexts, trustedParts } from "../common/dom/view.ts";
+import type { UiView } from "../common/dom/view.ts";
 
 /** Preset line-ups; anything else goes through the custom slider. */
 const NATION_COUNT_PRESETS = [2, 3, 5, 6, 10] as const;
@@ -16,9 +16,23 @@ const DEFAULT_MAP_CELLS = MAP_SIZES.standard.cells;
 const MAP_CELLS_MIN = 600;
 const MAP_CELLS_MAX = 3000;
 
+/** Decorative icons for the pause menu; labels stay text-only for i18n/a11y. */
+const PAUSE_ICONS = {
+    resume: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2 12.6 8 5 12.8Z"/></svg>`),
+    load: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 4.4h3.6l1.2 1.6h6.8v6.4H2.2Z"/><path d="M8 9v3.2m0 0 1.8-1.8M8 12.2 6.2 10.4"/></svg>`),
+    export: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.4v6.8m0 0 2.2-2.2M8 9.2 5.8 7"/><path d="M2.8 11.2v1.4c0 .5.4.9.9.9h8.6c.5 0 .9-.4.9-.9v-1.4"/></svg>`),
+    settings: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.6v1.5m0 9.8v1.5M1.6 8h1.5m9.8 0h1.5M3.4 3.4l1.1 1.1m7 7 1.1 1.1m0-9.2-1.1 1.1m-7 7-1.1 1.1"/></svg>`),
+    newGame: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2"/><path d="M8 5.2v5.6M5.2 8h5.6"/></svg>`),
+    mainMenu: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 7.2 8 2.6l5.6 4.6v5.4a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8Z"/><path d="M6.2 13.4V9.4h3.6v4"/></svg>`),
+} as const;
+
 /** Resolved at call time so a locale switch is visible on the next mount. */
 function balanceTip(): string {
     return t("misc.layout.balanceTip");
+}
+
+function randomModeTip(): string {
+    return t("misc.layout.newgame.randomModeHelp");
 }
 
 export function defaultHint(): string {
@@ -75,6 +89,15 @@ export function mountLayout(app: HTMLElement): void {
         actionMute: ["action.mute"],
         actionSettings: ["action.settings"],
         actionNewGame: ["action.newGame"],
+        actionPause: ["action.pause"],
+        pauseTitle: ["pause.title"],
+        pauseHint: ["pause.hint"],
+        pauseResume: ["pause.resume"],
+        pauseLoad: ["pause.load"],
+        pauseExport: ["pause.export"],
+        pauseSettings: ["pause.settings"],
+        pauseNewGame: ["pause.newGame"],
+        pauseMainMenu: ["pause.mainMenu"],
         claimBanner: ["claimBanner"],
         closeSettings: ["action.closeSettings"],
         settingsColorMode: ["settings.colorMode"],
@@ -82,6 +105,8 @@ export function mountLayout(app: HTMLElement): void {
         settingsDeepZoomHint: ["settings.deepZoomHint"],
         settingsShowFps: ["settings.showFps"],
         settingsShowFpsHint: ["settings.showFpsHint"],
+        settingsExport: ["settings.export"],
+        settingsImport: ["settings.import"],
         settingsRestoreDefaults: ["settings.restoreDefaults"],
         settingsResetColor: ["settings.resetColor"],
         settingsColorNote: ["settings.colorNote"],
@@ -101,12 +126,13 @@ export function mountLayout(app: HTMLElement): void {
         layerProvinceHint: ["layer.provinceHint"],
         layerState: ["layer.state"],
         layerStateHint: ["layer.stateHint"],
+        layerResource: ["layer.resource"],
         layerResourceHint: ["layer.resourceHint"],
         zoomIn: ["zoom.in"],
         zoomOut: ["zoom.out"],
         zoomFit: ["zoom.fit"],
-        localeLabel: ["locale.label"],
         startTagline: ["start.tagline"],
+        startImportSave: ["start.importSave"],
         actionHowto: ["action.howto"],
         summaryArmiesTitle: ["summary.armiesTitle"],
         summaryArmies: ["summary.armies"],
@@ -128,16 +154,17 @@ export function mountLayout(app: HTMLElement): void {
         newgameNationCount: ["newgame.nationCount"],
         newgameCustom: ["newgame.custom"],
         newgameCustomNationCount: ["newgame.customNationCount"],
-        nationHint: ["newgame.nationHint", { min: 5, low: 1, high: 3 }],
         nationCountValue: ["unit.countries", { count: DEFAULT_NATION_COUNT }],
         newgameMapSize: ["newgame.mapSize"],
         newgameCustomMapSize: ["newgame.customMapSize"],
         mapSizeValue: ["unit.provinces", { count: DEFAULT_MAP_CELLS.toLocaleString("zh-CN") }],
         newgameBalance: ["newgame.balance"],
         newgameBalanceHelp: ["newgame.balanceHelp"],
-        newgameBalanceHint: ["newgame.balanceHint"],
+        newgameRandomMode: ["newgame.randomMode"],
+        newgameRandomModeHelp: ["newgame.randomModeHelp"],
+        newgameRandomSeeded: ["newgame.randomSeeded"],
+        newgameRandomNative: ["newgame.randomNative"],
         newgameTendency: ["newgame.tendency"],
-        newgameTendencyHint: ["newgame.tendencyHint"],
         newgameAdvanced: ["newgame.advanced"],
         newgameParams: ["newgame.params"],
         newgameTerrainMode: ["newgame.terrainMode"],
@@ -147,7 +174,6 @@ export function mountLayout(app: HTMLElement): void {
     const color = scopedTexts("misc.colorMode.", {
         uniform: ["uniform"],
         gradient: ["gradient"],
-        resource: ["resource"],
     });
     const common = scopedTexts("misc.common.", {
         endTurn: ["endTurn"],
@@ -162,7 +188,11 @@ export function mountLayout(app: HTMLElement): void {
         close: ["close"],
     });
     const stats = scopedTexts("panels.nation.", { stats: ["tab.stats"] });
-    const text = { ...layout, ...color, ...common, ...feed, ...stats };
+    const panelTitles = scopedTexts("panels.", {
+        assignTitle: ["assign.title"],
+        battleTitle: ["battle.title"],
+    });
+    const text = { ...layout, ...color, ...common, ...feed, ...stats, ...panelTitles };
 
     const nationPresets = NATION_COUNT_PRESETS.map((count) => html`<button type="button" class="preset-btn${count === DEFAULT_NATION_COUNT ? " active" : ""}" data-nation-preset="${count}" aria-pressed="${count === DEFAULT_NATION_COUNT}">${count}</button>`).join("");
     const cellPresets = MAP_CELL_PRESETS.map((cells) => {
@@ -178,6 +208,7 @@ export function mountLayout(app: HTMLElement): void {
     const parts = trustedParts({
         warIcon: iconMaskStyle("war"),
         balanceTip: tooltipAttrs(text.newgameBalance, balanceTip()),
+        randomModeTip: tooltipAttrs(text.newgameRandomMode, randomModeTip()),
         nationPresets,
         cellPresets,
         tendencyOptions,
@@ -218,15 +249,15 @@ export function mountLayout(app: HTMLElement): void {
                     <button id="btn-report" class="btn btn-icon" title="${text.actionReport}" aria-label="${text.actionReport}" aria-expanded="false" aria-controls="report-pop"><span class="resource-icon" aria-hidden="true" ${parts.warIcon}></span></button>
                     <button id="btn-help" class="btn btn-icon" title="${text.actionManual}" aria-label="${text.actionManual}">?</button>
                     <button id="btn-sound" class="btn btn-icon" aria-label="${text.actionMute}"></button>
-                    <button id="btn-settings" class="btn btn-icon" title="${text.actionSettings}" aria-label="${text.actionSettings}" aria-expanded="false" aria-controls="settings-pop">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <button id="btn-menu" class="btn btn-icon" title="${text.actionPause}" aria-label="${text.actionPause}" aria-expanded="false" aria-controls="pause-overlay">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="0.6"/><rect x="9.5" y="2.5" width="3" height="11" rx="0.6"/></svg>
                     </button>
-                    <button id="btn-menu" class="btn">${text.actionNewGame}</button>
                     <button id="btn-endturn" class="btn btn-primary">${text.endTurn} <kbd>E</kbd></button>
                     <div class="brief-start-hint hidden" id="brief-start-hint" role="status"></div>
                 </div>
             </div>
             <div class="top-requests-slot" id="top-requests" aria-live="polite"></div>
+            <div class="fps-badge hidden" id="fps-badge" role="status" aria-live="off">-- FPS</div>
 
                 <div class="claim-manage-banner hidden" id="claim-manage-banner" role="status">${text.claimBanner}</div>
 
@@ -237,7 +268,6 @@ export function mountLayout(app: HTMLElement): void {
                     <span class="settings-control settings-seg-group" role="group" aria-label="${text.settingsColorMode}">
                         <button class="settings-seg" data-action="color-mode" data-color="uniform" aria-pressed="false">${text.uniform}</button>
                         <button class="settings-seg" data-action="color-mode" data-color="gradient" aria-pressed="true">${text.gradient}</button>
-                        <button class="settings-seg" data-action="color-mode" data-color="resource" aria-pressed="false">${text.resource}</button>
                     </span>
                 </div>
                 <div class="settings-row">
@@ -295,10 +325,6 @@ export function mountLayout(app: HTMLElement): void {
                 <div class="feed-live" id="feed-live"></div>
             </div>
 
-            <div class="hud-corner hud-tr">
-                <section class="panel arm-edit-panel" id="army-edit-panel"></section>
-            </div>
-
             <div class="hud-corner hud-bl">
                 <section class="panel dock-panel" id="intel-panel"></section>
             </div>
@@ -309,17 +335,17 @@ export function mountLayout(app: HTMLElement): void {
                     <span id="map-layer-name">${text.areaProvince}</span><span id="map-layer-chevron">▾</span>
                 </button>
                 <div class="map-layer-options" id="map-layer-options" role="group" aria-label="${text.mapMode}">
-                    <button class="map-layer active" data-action="map-mode" data-mode="province" aria-pressed="true" aria-label="${text.layerProvince} · ${text.layerProvinceHint}">
+                    <button class="map-layer active" data-action="map-mode" data-mode="province" aria-pressed="true" aria-label="${text.layerProvince}，${text.layerProvinceHint}">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
                         <span>${text.layerProvince}</span>
                     </button>
-                    <button class="map-layer" data-action="map-mode" data-mode="state" aria-pressed="false" aria-label="${text.layerState} · ${text.layerStateHint}">
+                    <button class="map-layer" data-action="map-mode" data-mode="state" aria-pressed="false" aria-label="${text.layerState}，${text.layerStateHint}">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2.5 3h11v10h-11z"/><path d="M6 3v10M10 3v10M2.5 7h11"/></svg>
                         <span>${text.layerState}</span>
                     </button>
-                    <button class="map-layer" data-action="color-mode" data-color="resource" aria-pressed="false" aria-label="${text.resource} · ${text.layerResourceHint}">
+                    <button class="map-layer" data-action="map-mode" data-mode="resource" aria-pressed="false" aria-label="${text.layerResource}，${text.layerResourceHint}">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="m8 1.8 5 4.2-2 7.2H5L3 6l5-4.2Z"/><path d="M3 6h10M5 13l3-7 3 7"/></svg>
-                        <span>${text.resource}</span>
+                        <span>${text.layerResource}</span>
                     </button>
                 </div>
             </div>
@@ -336,10 +362,6 @@ export function mountLayout(app: HTMLElement): void {
         </div>
     </div>
     <div class="overlay" id="start-overlay">
-        <select id="language-select" class="start-locale" aria-label="${text.localeLabel}">
-            <option value="zh-CN">简体中文</option>
-            <option value="en-US">English</option>
-        </select>
         <div class="start-card">
             <div class="start-strip"></div>
             <div class="start-inner">
@@ -356,6 +378,7 @@ export function mountLayout(app: HTMLElement): void {
                 </div>
                 <div class="start-actions">
                     <button id="btn-start" class="btn btn-primary btn-lg" type="button">${text.actionNewGame}</button>
+                    <button id="btn-import-save" class="btn btn-lg" type="button">${text.startImportSave}</button>
                     <button id="btn-howto" class="btn btn-lg" type="button">${text.actionHowto}</button>
                 </div>
                 <ul class="start-summary">
@@ -419,7 +442,6 @@ export function mountLayout(app: HTMLElement): void {
                             <input id="nation-range" type="range" min="2" max="${NATION_COUNT_MAX}" step="1" value="${DEFAULT_NATION_COUNT}" aria-label="${text.newgameCustomNationCount}" />
                             <b id="nation-value">${text.nationCountValue}</b>
                         </div>
-                        <p class="field-hint">${text.nationHint}</p>
                     </div>
                     <div class="field">
                         <span class="field-label">${text.newgameMapSize}</span>
@@ -440,7 +462,15 @@ export function mountLayout(app: HTMLElement): void {
                             <button type="button" class="settings-seg" data-balance="on" aria-pressed="false">${text.on}</button>
                             <button type="button" class="settings-seg active" data-balance="off" aria-pressed="true">${text.off}</button>
                         </span>
-                        <p class="field-hint">${text.newgameBalanceHint}</p>
+                    </div>
+                    <div class="field">
+                        <span class="field-label">${text.newgameRandomMode}
+                            <button type="button" class="intel-help intel-info" aria-label="${text.newgameRandomModeHelp}" ${parts.randomModeTip}>i</button>
+                        </span>
+                        <span class="settings-control settings-seg-group" role="group" aria-label="${text.newgameRandomMode}">
+                            <button type="button" class="settings-seg active" data-random-mode="seeded" aria-pressed="true">${text.newgameRandomSeeded}</button>
+                            <button type="button" class="settings-seg" data-random-mode="native" aria-pressed="false">${text.newgameRandomNative}</button>
+                        </span>
                     </div>
                     <div class="field tendency-field">
                         <span class="field-label">${text.newgameTendency}</span>
@@ -448,7 +478,6 @@ export function mountLayout(app: HTMLElement): void {
                             <select id="tendency-select">${parts.tendencyOptions}</select>
                             <span id="tendency-blurb" class="tendency-blurb" tabindex="0">${parts.tendencyBlurb}</span>
                         </div>
-                        <p class="field-hint">${text.newgameTendencyHint}</p>
                     </div>
                     <details class="newgame-advanced" id="newgame-advanced">
                         <summary>${text.newgameAdvanced}</summary>
@@ -470,7 +499,27 @@ export function mountLayout(app: HTMLElement): void {
             </div>
         </div>
     </div>
+    <div class="overlay hidden pause-overlay" id="pause-overlay" role="dialog" aria-label="${text.pauseTitle}">
+        <div class="start-card pause-card">
+            <div class="start-strip"></div>
+            <div class="start-inner pause-inner">
+                <h2 class="picker-title">${text.pauseTitle}</h2>
+                <p class="start-sub">${text.pauseHint}</p>
+                <div class="start-actions pause-actions">
+                    <button class="btn btn-primary btn-lg" type="button" data-pause="resume">${PAUSE_ICONS.resume}${text.pauseResume}</button>
+                    <button class="btn btn-lg" type="button" data-pause="load">${PAUSE_ICONS.load}${text.pauseLoad}</button>
+                    <button class="btn btn-lg" type="button" data-pause="export">${PAUSE_ICONS.export}${text.pauseExport}</button>
+                    <button class="btn btn-lg" type="button" data-pause="settings">${PAUSE_ICONS.settings}${text.pauseSettings}</button>
+                    <button class="btn btn-lg" type="button" data-pause="new">${PAUSE_ICONS.newGame}${text.pauseNewGame}</button>
+                    <button class="btn btn-lg" type="button" data-pause="menu">${PAUSE_ICONS.mainMenu}${text.pauseMainMenu}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="overlay hidden" id="assignment-overlay" aria-label="${text.assignTitle}"></div>
+    <div class="overlay hidden" id="battlefield-overlay" aria-label="${text.battleTitle}"></div>
     <div class="overlay hidden" id="guide-overlay"></div>
-    <div class="overlay hidden" id="end-overlay"></div>`,
+    <div class="overlay hidden" id="end-overlay"></div>
+    <input id="save-file-input" class="hidden" type="file" accept=".json,application/json" aria-label="${text.settingsImport}" />`,
     });
 }

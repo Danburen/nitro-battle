@@ -1,6 +1,6 @@
-import { periodicDistance } from "../terrain/voronoi/index.ts";
+import { surfaceDistance } from "../terrain/surface.ts";
 import type { VoronoiGraph } from "../terrain/voronoi/index.ts";
-import type { LCGRandom } from "../../utils/LCGRandom.ts";
+import type { RandomSource } from "../../common/random/types.ts";
 import { DEFAULT_POLICIES } from "../types/policy.ts";
 import { NEUTRAL } from "../types/world.ts";
 import { START_FUNDS, START_INDUSTRY, START_MANPOWER, START_PP, START_RESOURCES, START_STABILITY } from "../types/economy.ts";
@@ -24,7 +24,7 @@ export function stateAdjacency(graph: VoronoiGraph, provinces: readonly Province
     });
 }
 
-function pickCapitalStates(graph: VoronoiGraph, states: readonly StateRegion[], candidates: readonly number[], count: number, rand: LCGRandom): number[] {
+function pickCapitalStates(graph: VoronoiGraph, states: readonly StateRegion[], candidates: readonly number[], count: number, rand: RandomSource): number[] {
     const capitals = [candidates[rand.nextInt(0, candidates.length)]];
     while (capitals.length < count) {
         let best = -1;
@@ -32,7 +32,7 @@ function pickCapitalStates(graph: VoronoiGraph, states: readonly StateRegion[], 
         for (const id of candidates) {
             if (capitals.includes(id)) continue;
             const distance = Math.min(...capitals.map((capital) =>
-                periodicDistance(graph.sites[states[id].center], graph.sites[states[capital].center], graph.domain)));
+                surfaceDistance(graph.sites[states[id].center], graph.sites[states[capital].center], graph.domain)));
             if (distance > bestDistance) {
                 best = id;
                 bestDistance = distance;
@@ -50,7 +50,7 @@ function pickCapitalStates(graph: VoronoiGraph, states: readonly StateRegion[], 
  */
 const NATION_SIZE_TIERS = [1.7, 1.5, 1.2, 1.0, 0.85, 0.7, 0.55, 0.45, 0.35, 0.28, 0.22, 0.18] as const;
 
-export function nationSizeWeights(count: number, rand: LCGRandom): number[] {
+export function nationSizeWeights(count: number, rand: RandomSource): number[] {
     if (count < 5) return Array.from({ length: count }, () => 1);
     const weights: number[] = [...NATION_SIZE_TIERS.slice(0, count)];
     while (weights.length < count) weights.push(0.15);
@@ -231,7 +231,7 @@ export function assignStateTerritories(
     return owner;
 }
 
-function nationColors(count: number, rand: LCGRandom): string[] {
+function nationColors(count: number, rand: RandomSource): string[] {
     const start = rand.nextInt(0, 360);
     const step = 360 / count;
     return Array.from({ length: count }, (_, index) => {
@@ -259,7 +259,7 @@ export function generateNations(
     states: readonly StateRegion[],
     mainland: readonly number[],
     nationCount: number,
-    rand: LCGRandom,
+    rand: RandomSource,
     names: NameGenerator,
     seed: number,
     playerTendency: AITendencyId = "balanced",

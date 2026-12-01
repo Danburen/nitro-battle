@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
-import { chipToken, escapeGameText, escapeHtml, game, RELATION_COLORS, renderGameMarkup, renderGameText, setGameHtml, setGameText, TEXT_TERMS } from "../ui/text.ts";
-import type { RelationTone, TextKey } from "../ui/text.ts";
-import { tooltipAttrs } from "../ui/tooltip.ts";
+import { chipToken, escapeGameText, escapeHtml, game, RELATION_COLORS, renderGameMarkup, renderGameText, setGameHtml, setGameText, TEXT_TERMS } from "../common/text/text.ts";
+import type { RelationTone, TextKey } from "../common/text/text.ts";
+import { tooltipAttrs } from "../common/dom/tooltip.ts";
 
 /** CSS assertions span the split style package and the per-component stylesheets. */
 function readStyles(): string {

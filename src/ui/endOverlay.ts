@@ -1,8 +1,8 @@
 import type { GameEngine } from "../game/engine.ts";
 import type { SoundManager } from "../audio/index.ts";
 import { nationProvinceCount } from "../game/rules.ts";
-import { game, html } from "./text.ts";
-import { gameHtml, renderUiView, resolveTexts, trustedParts } from "./view.ts";
+import { game, html } from "../common/text/text.ts";
+import { gameHtml, renderUiView, resolveTexts, trustedParts } from "../common/dom/view.ts";
 
 /** Victory / defeat overlay with campaign statistics. */
 export function showEndOverlay(engine: GameEngine, sound: SoundManager, winner: number): void {

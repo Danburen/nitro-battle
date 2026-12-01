@@ -1,10 +1,10 @@
 import type { GameEngine } from "../../game/engine.ts";
 import type { GameState } from "../../game/types/state.ts";
 import { t } from "../../i18n/index.ts";
-import { html } from "../text.ts";
+import { html } from "../../common/text/text.ts";
 import { panelHead, PanelShell } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
-import { trustedParts } from "../view.ts";
+import { trustedParts } from "../../common/dom/view.ts";
 import { statsBody } from "./nation.ts";
 import type { StatsMetric } from "./nation.ts";
 

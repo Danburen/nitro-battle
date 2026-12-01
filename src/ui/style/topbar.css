@@ -93,6 +93,27 @@
 
 .top-requests-slot:empty { display: none; }
 
+/* Frame counter floats at the minimap's top-right corner; JS sets left/top from the atlas rect. */
+.fps-badge {
+    position: absolute;
+    z-index: 34;
+    padding: 4px 7px;
+    border: 1px solid color-mix(in srgb, var(--site-fg) 18%, transparent);
+    border-radius: 5px;
+    background: rgba(11, 15, 20, 0.84);
+    color: var(--site-fg);
+    font-size: calc(10px * var(--site-type, 1));
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
+.fps-badge.hidden { display: none; }
+.fps-badge[data-level="good"] { color: #7ee787; }
+.fps-badge[data-level="mid"] { color: #e3b341; }
+.fps-badge[data-level="bad"] { color: #ff7b72; }
+
 .top-requests {
     display: flex;
     align-items: center;

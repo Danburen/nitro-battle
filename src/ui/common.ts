@@ -2,9 +2,7 @@ import { Biome } from "../game/terrain/biome.ts";
 import { NEUTRAL, NEUTRAL_COLOR } from "../game/types/world.ts";
 import type { GameState } from "../game/types/state.ts";
 import { nationDisplayColor } from "../game/access.ts";
-import { isAtWar } from "../game/diplomacy.ts";
 import { t } from "../i18n/index.ts";
-import type { RelationTone } from "./text.ts";
 
 export const BIOME_ZH: Readonly<Record<number, string>> = {
     get [Biome.OCEAN]() { return t("misc.biome.ocean"); },
@@ -27,11 +25,5 @@ export function ownerName(state: GameState, owner: number): string {
 
 export function ownerColor(state: GameState, owner: number): string {
     return owner === NEUTRAL ? NEUTRAL_COLOR : nationDisplayColor(state, owner);
-}
-
-export function garrisonRelation(state: GameState, owner: number): RelationTone {
-    if (owner === 0) return "friendly";
-    if (owner === NEUTRAL) return "neutral";
-    return isAtWar(state, 0, owner) ? "hostile" : "neutral";
 }
 

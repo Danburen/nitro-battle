@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HOI4 风格战斗面板重构</title>
+  <style>
+    /* 基础重置与字体 */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #111;
+      font-family: 'Georgia', 'Times New Roman', serif; /* 偏向复古/军事感 */
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      padding: 20px;
+      color: #d1d5db;
+    }
+
+    /* 主面板：复古金属边框 */
+    .hoi4-panel {
+      width: 820px;
+      background: #2a2e31;
+      border: 3px solid #5a6169;
+      border-radius: 4px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.9), inset 0 0 20px rgba(0,0,0,0.5);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* 顶部战术风景底图 (占位) */
+    .tactical-map-bg {
+      height: 120px;
+      background: url('https://images.unsplash.com/photo-1579895567058-4c96bf14df0b?auto=format&fit=crop&q=80&w=820&h=120') center/cover;
+      border-bottom: 2px solid #1a1c1e;
+      position: relative;
+      display: flex;
+      justify-content: space-between;
+      padding: 10px 20px;
+      box-shadow: inset 0 -20px 30px rgba(0,0,0,0.8);
+    }
+    .map-overlay {
+      position: absolute;
+      top:0; left:0; right:0; bottom:0;
+      background: linear-gradient(to bottom, rgba(42,46,49,0.3), rgba(42,46,49,1));
+      z-index: 1;
+    }
+
+    /* 双方指挥官/阵营标识 */
+    .faction-badge {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: rgba(20,22,24,0.85);
+      padding: 4px 12px;
+      border: 1px solid #5a6169;
+      border-radius: 3px;
+      height: 40px;
+      align-self: flex-end;
+      margin-bottom: 10px;
+    }
+    .faction-badge img {
+      width: 24px; height: 16px; /* 国旗占位 */
+      border: 1px solid #000;
+      background: #ccc;
+    }
+    .faction-name {
+      font-size: 0.85rem;
+      font-weight: bold;
+      color: #e5e7eb;
+      letter-spacing: 1px;
+    }
+
+    /* 中央战斗进度条 (推拉条) */
+    .battle-progress {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 3;
+      width: 400px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .progress-bar-container {
+      flex: 1;
+      height: 18px;
+      background: #111;
+      border: 1px solid #5a6169;
+      display: flex;
+      position: relative;
+      box-shadow: 0 0 5px rgba(0,0,0,0.8);
+    }
+    /* 斜纹纹理 */
+    .progress-fill {
+      height: 100%;
+      background-image: repeating-linear-gradient(45deg, transparent, transparent 5px, rgba(0,0,0,0.2) 5px, rgba(0,0,0,0.2) 10px);
+    }
+    .progress-attacker {
+      width: 35%; /* 动态值 */
+      background-color: #d97706; /* 橙 */
+      border-right: 1px solid #000;
+    }
+    .progress-defender {
+      width: 65%;
+      background-color: #047857; /* 绿 */
+    }
+    
+    .big-number {
+      font-size: 1.5rem;
+      font-weight: bold;
+      text-shadow: 1px 1px 2px #000;
+      font-family: 'Courier New', Courier, monospace;
+    }
+
+    /* 核心数据区 */
+    .data-body {
+      display: flex;
+      background: #2a2e31;
+      border-bottom: 2px solid #1a1c1e;
+    }
+
+    /* 左攻右守双列 */
+    .side-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #1a1c1e;
+    }
+    .side-panel:last-child { border-right: none; }
+
+    /* 列表标题 */
+    .list-header {
+      background: #1e2124;
+      color: #9ca3af;
+      font-size: 0.75rem;
+      font-weight: bold;
+      padding: 4px 10px;
+      display: flex;
+      justify-content: space-between;
+      border-bottom: 1px solid #3f4650;
+      letter-spacing: 1px;
+    }
+
+    /* 部队列表区 */
+    .units-container {
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-height: 200px;
+    }
+
+    /* HOI4 风格部队卡片 */
+    .unit-row {
+      background: #1e2124;
+      border: 1px solid #4b5563;
+      padding: 4px 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .unit-row.attacker { border-left: 4px solid #d97706; }
+    .unit-row.defender { border-left: 4px solid #047857; }
+    .unit-row.garrison { border-left: 4px solid #7c3aed; border-style: dashed; }
+
+    .unit-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      color: #e5e7eb;
+      font-weight: bold;
+    }
+    .unit-name { display: flex; align-items: center; gap: 4px; }
+    
+    .unit-stats {
+      display: flex;
+      gap: 8px;
+      font-size: 0.65rem;
+      color: #9ca3af;
+    }
+
+    /* HOI4 经典的数值+小条 */
+    .stat-bar {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .stat-bg {
+      width: 40px;
+      height: 4px;
+      background: #111;
+      border: 1px solid #374151;
+    }
+    .stat-fill-org { background: #10b981; height: 100%; }
+    .stat-fill-hp { background: #ef4444; height: 100%; }
+
+    /* 预备队/增援区 */
+    .reserve-section {
+      background: #1a1c1e;
+      padding: 6px;
+      border-top: 1px solid #3f4650;
+      min-height: 120px;
+    }
+    .reserve-header {
+      font-size: 0.7rem;
+      color: #6b7280;
+      margin-bottom: 4px;
+      font-weight: bold;
+      text-transform: uppercase;
+    }
+    /* 紧凑的增援卡 */
+    .reserve-unit {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #272c31;
+      border: 1px solid #374151;
+      padding: 3px 6px;
+      font-size: 0.7rem;
+      color: #d1d5db;
+      margin-bottom: 3px;
+    }
+    .reserve-unit.attacker-reinf { border-left: 2px solid #d97706; }
+    .reserve-unit.defender-reinf { border-left: 2px solid #047857; }
+    
+    .reinforce-status {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.65rem;
+      font-weight: bold;
+      font-family: 'Courier New', Courier, monospace;
+    }
+    .status-instant { color: #10b981; }
+    .status-delay { color: #f59e0b; }
+
+    /* 底部战斗日志 */
+    .combat-log {
+      background: #141517;
+      height: 100px;
+      border-top: 2px solid #1a1c1e;
+      padding: 8px 12px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 0.7rem;
+      color: #9ca3af;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .log-turn { color: #f3f4f6; font-weight: bold; margin-top: 4px;}
+    
+    /* 底部状态栏 */
+    .footer-status {
+      background: #2a2e31;
+      padding: 4px 12px;
+      border-top: 1px solid #4b5563;
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.65rem;
+      color: #6b7280;
+    }
+  </style>
+</head>
+<body>
+
+<div class="hoi4-panel">
+  
+  <!-- 顶部：战术地图与推拉条 -->
+  <div class="tactical-map-bg">
+    <div class="map-overlay"></div>
+    
+    <!-- 左侧进攻方标识 -->
+    <div class="faction-badge">
+      <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/a/a5/Flag_of_the_United_Kingdom_%281-2%29.svg/320px-Flag_of_the_United_Kingdom_%281-2%29.svg.png" alt="Flag">
+      <span class="faction-name">达顿帝国</span>
+    </div>
+
+    <!-- 中间战斗进度条 -->
+    <div class="battle-progress">
+      <div class="progress-bar-container">
+        <div class="progress-fill progress-attacker"></div>
+        <div class="progress-fill progress-defender"></div>
+      </div>
+      <div class="big-number">70</div>
+    </div>
+
+    <!-- 右侧防守方标识 -->
+    <div class="faction-badge">
+      <span class="faction-name">呼和图公国</span>
+      <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/9/9e/Flag_of_Japan.svg/320px-Flag_of_Japan.svg.png" alt="Flag">
+    </div>
+  </div>
+
+  <!-- 核心数据区：左攻右守 -->
+  <div class="data-body">
+    
+    <!-- ===== 左侧：进攻方 ===== -->
+    <div class="side-panel">
+      <div class="list-header">
+        <span>参战部队 (0)</span>
+        <span>宽度: 0 / 3</span>
+      </div>
+      <div class="units-container">
+        <!-- 进攻方暂无参战，留空 -->
+        <div style="text-align:center; color:#6b7280; font-size:0.7rem; margin-top:20px;">无部队突入战场</div>
+      </div>
+      
+      <!-- 进攻方增援队列 -->
+      <div class="reserve-section">
+        <div class="reserve-header">预备队 / 增援</div>
+        <div class="reserve-unit attacker-reinf">
+          <span>第415火炮</span>
+          <span class="reinforce-status status-instant">94% ⚡</span>
+        </div>
+        <div class="reserve-unit attacker-reinf">
+          <span>第417火炮</span>
+          <span class="reinforce-status status-instant">94% ⚡</span>
+        </div>
+        <div class="reserve-unit attacker-reinf">
+          <span>第419火炮</span>
+          <span class="reinforce-status status-instant">94% ⚡</span>
+        </div>
+        <div class="reserve-unit attacker-reinf">
+          <span>第422坦克</span>
+          <span class="reinforce-status status-instant">95% ⚡</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 右侧：防守方 ===== -->
+    <div class="side-panel">
+      <div class="list-header">
+        <span>参战部队 (3)</span>
+        <span>宽度: 2 / 2</span>
+      </div>
+      <div class="units-container">
+        <!-- 防守方驻军 -->
+        <div class="unit-row garrison">
+          <div class="unit-top">
+            <div class="unit-name">
+              呼和图州驻军 <span style="color:#a78bfa; font-size:0.6rem; border:1px solid #a78bfa; padding:0 2px; border-radius:2px;">驻军</span>
+            </div>
+            <span style="color:#a78bfa;">28/28</span>
+          </div>
+          <div class="unit-stats">
+            <div class="stat-bar">组织: <div class="stat-bg"><div class="stat-fill-org" style="width:89%"></div></div> 89</div>
+            <div class="stat-bar">HP: <div class="stat-bg"><div class="stat-fill-hp" style="width:89%"></div></div> 25</div>
+          </div>
+        </div>
+
+        <!-- 防守方军团1 -->
+        <div class="unit-row defender">
+          <div class="unit-top">
+            <div class="unit-name">第351火焰</div>
+            <span>66 / 100</span>
+          </div>
+          <div class="unit-stats">
+            <div class="stat-bar">组织: <div class="stat-bg"><div class="stat-fill-org" style="width:66%"></div></div></div>
+            <div class="stat-bar">HP: <div class="stat-bg"><div class="stat-fill-hp" style="width:100%"></div></div></div>
+          </div>
+        </div>
+
+        <!-- 防守方军团2 -->
+        <div class="unit-row defender">
+          <div class="unit-top">
+            <div class="unit-name">德堡州第1驻军</div>
+            <span>100 / 100</span>
+          </div>
+          <div class="unit-stats">
+            <div class="stat-bar">组织: <div class="stat-bg"><div class="stat-fill-org" style="width:100%"></div></div></div>
+            <div class="stat-bar">HP: <div class="stat-bg"><div class="stat-fill-hp" style="width:90%"></div></div></div>
+          </div>
+        </div>
+      </div>
+      
+      <!-- 防守方增援队列 -->
+      <div class="reserve-section">
+        <div class="reserve-header">预备队 / 增援</div>
+        <div style="text-align:center; color:#6b7280; font-size:0.7rem; padding:10px;">暂无增援</div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- 底部：战斗日志 -->
+  <div class="combat-log">
+    <div class="log-turn">第 5 回合</div>
+    <div>攻方损失 2 HP，守方损失 0 HP，驻军余 25</div>
+    <div class="log-turn">第 4 回合</div>
+    <div>攻方损失 2 HP，守方损失 0 HP，驻军余 25</div>
+    <div class="log-turn">第 3 回合</div>
+    <div>攻方损失 3 HP，守方损失 4 HP，驻军余 25</div>
+    <div>• 第410火炮已进入战场</div>
+  </div>
+
+  <!-- 底部状态提示 -->
+  <div class="footer-status">
+    <span>地形: 丘陵 (进攻 -5%, 防守 +2%) | 宽度: 5</span>
+    <span>⚡ 立即入场 · ⏳ 延迟入场 · ↩ 撤回出发地</span>
+  </div>
+
+</div>
+
+</body>
+</html>

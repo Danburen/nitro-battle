@@ -1,16 +1,16 @@
 /**
  * Lightweight i18n layer.
  *
- * Translation data lives in domain-scoped JSON files so translators never need
- * to touch code. TypeScript derives `MessageKey` from the canonical zh-CN
- * catalog, and every other locale must provide the same keys. Locale state is
- * a pure module value: no DOM, no storage, no framework.
+ * Only the zh-CN catalog is maintained for now; English is generated at release
+ * time. TypeScript derives `MessageKey` from that catalog, so a missing key is a
+ * compile error. Locale state is a pure module value: no DOM, no storage, no
+ * framework.
  *
- * To add a namespace, drop `src/i18n/locales/<locale>/<namespace>.json`, import
- * it below, and spread it into both catalogs.
+ * To add a namespace, drop `src/i18n/locales/zh-CN/<namespace>.json`, import it
+ * below, and spread it into the catalog.
  */
 
-import { escapeGameText, INVALID_VALUE_SENTINEL } from "../utils/spec.ts";
+import { escapeGameText, INVALID_VALUE_SENTINEL } from "../common/text/spec.ts";
 
 import zhCommon from "./locales/zh-CN/common.json" with { type: "json" };
 import zhTerms from "./locales/zh-CN/terms.json" with { type: "json" };
@@ -20,35 +20,20 @@ import zhPanels from "./locales/zh-CN/panels.json" with { type: "json" };
 import zhActions from "./locales/zh-CN/actions.json" with { type: "json" };
 import zhGuide from "./locales/zh-CN/guide.json" with { type: "json" };
 import zhMisc from "./locales/zh-CN/misc.json" with { type: "json" };
-import enCommon from "./locales/en-US/common.json" with { type: "json" };
-import enTerms from "./locales/en-US/terms.json" with { type: "json" };
-import enUi from "./locales/en-US/ui.json" with { type: "json" };
-import enGame from "./locales/en-US/game.json" with { type: "json" };
-import enPanels from "./locales/en-US/panels.json" with { type: "json" };
-import enActions from "./locales/en-US/actions.json" with { type: "json" };
-import enGuide from "./locales/en-US/guide.json" with { type: "json" };
-import enMisc from "./locales/en-US/misc.json" with { type: "json" };
+import zhModifiers from "./locales/zh-CN/modifiers.json" with { type: "json" };
 
-export const LOCALES = ["zh-CN", "en-US"] as const;
+export const LOCALES = ["zh-CN"] as const;
 export type Locale = (typeof LOCALES)[number];
 export type MessageParams = Readonly<Record<string, unknown>>;
 
 type CanonicalKeys =
     | keyof typeof zhCommon | keyof typeof zhTerms | keyof typeof zhUi
     | keyof typeof zhGame | keyof typeof zhPanels | keyof typeof zhActions
-    | keyof typeof zhGuide | keyof typeof zhMisc;
+    | keyof typeof zhGuide | keyof typeof zhMisc | keyof typeof zhModifiers;
 type CatalogShape = { readonly [K in CanonicalKeys]: string };
 
 const zhCN: CatalogShape = {
-    ...zhCommon, ...zhTerms, ...zhUi, ...zhGame, ...zhPanels, ...zhActions, ...zhGuide, ...zhMisc,
-};
-const enUS: CatalogShape = {
-    ...enCommon, ...enTerms, ...enUi, ...enGame, ...enPanels, ...enActions, ...enGuide, ...enMisc,
-};
-
-const catalogs: Record<Locale, CatalogShape> = {
-    "zh-CN": zhCN,
-    "en-US": enUS,
+    ...zhCommon, ...zhTerms, ...zhUi, ...zhGame, ...zhPanels, ...zhActions, ...zhGuide, ...zhMisc, ...zhModifiers,
 };
 
 export type MessageKey = keyof CatalogShape;
@@ -68,7 +53,7 @@ export function isLocale(value: string): value is Locale {
 }
 
 export function hasMessage(key: MessageKey): boolean {
-    return key in catalogs[currentLocale] || key in catalogs["zh-CN"];
+    return key in zhCN;
 }
 
 /** Values inside `[[...]]` must not be able to close or inject a token. */
@@ -126,6 +111,6 @@ function interpolate(source: string, params: MessageParams): string {
 }
 
 export function t(key: MessageKey, params: MessageParams = {}): string {
-    const source = catalogs[currentLocale][key] ?? catalogs["zh-CN"][key] ?? key;
+    const source = zhCN[key] ?? key;
     return interpolate(source, params);
 }

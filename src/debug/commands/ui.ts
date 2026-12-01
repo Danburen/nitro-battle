@@ -2,7 +2,7 @@ import type { CommandRegistry } from "../registry.ts";
 import { parseOptions } from "../registry.ts";
 import type { DebugContext } from "../types.ts";
 import type { TabId } from "../../ui/context.ts";
-import { getLocale, isLocale, setLocale } from "../../i18n/index.ts";
+import { getLocale } from "../../i18n/index.ts";
 import { requireUI } from "../helpers.ts";
 
 const PANELS: readonly TabId[] = ["deploy", "construction", "policy", "diplomacy", "trade", "expansion", "stats"];
@@ -43,11 +43,11 @@ export function registerUICommands(registry: CommandRegistry<DebugContext>): voi
 
     registry.register({
         name: "map",
-        usage: "map <province|state>",
-        help: "切换省份/州地图模式",
+        usage: "map <province|state|resource>",
+        help: "切换省份/州/资源地图模式",
         run(args, ctx) {
             const mode = args[0]?.toLowerCase();
-            if (mode !== "province" && mode !== "state") throw new Error("地图模式只能是 province 或 state");
+            if (mode !== "province" && mode !== "state" && mode !== "resource") throw new Error("地图模式只能是 province / state / resource");
             requireUI(ctx).dispatchAction("map-mode", { mode });
             return `地图模式：${mode}`;
         },
@@ -55,12 +55,12 @@ export function registerUICommands(registry: CommandRegistry<DebugContext>): voi
 
     registry.register({
         name: "color",
-        usage: "color <gradient|uniform|resource>",
+        usage: "color <gradient|uniform>",
         help: "切换地图染色模式",
         run(args, ctx) {
             const color = args[0]?.toLowerCase();
-            if (color !== "gradient" && color !== "uniform" && color !== "resource") {
-                throw new Error("染色模式只能是 gradient / uniform / resource");
+            if (color !== "gradient" && color !== "uniform") {
+                throw new Error("染色模式只能是 gradient / uniform");
             }
             requireUI(ctx).dispatchAction("color-mode", { color });
             return `染色模式：${color}`;
@@ -93,16 +93,10 @@ export function registerUICommands(registry: CommandRegistry<DebugContext>): voi
 
     registry.register({
         name: "lang",
-        usage: "lang <zh-CN|en-US>",
-        help: "切换界面语言并立即刷新 UI",
-        run(args, ctx) {
-            const requested = args[0];
-            if (!requested) return `当前语言：${getLocale()}`;
-            const match = ["zh-CN", "en-US"].find((locale) => locale.toLowerCase() === requested.toLowerCase());
-            if (!match || !isLocale(match)) throw new Error(`未知语言：${requested}（可用：zh-CN / en-US）`);
-            setLocale(match);
-            requireUI(ctx).refresh();
-            return `语言已切换：${getLocale()}`;
+        usage: "lang",
+        help: "查看界面语言（当前仅维护中文）",
+        run() {
+            return `当前语言：${getLocale()}`;
         },
     });
 }

@@ -10,34 +10,79 @@ import { proposalCooldownTip } from "./trade.ts";
 export function handleEconomyAction(ctx: UIContext, action: string, data: UIDispatchData): boolean {
     const state = ctx.engine.state;
 
-    if (action === "province-stance") {
-        const site = state.selected;
-        const stance = data.stance;
-        if (site === null || (stance !== "auto" && stance !== "defend" && stance !== "attack")) return true;
-        if (ctx.engine.setProvinceStance(site, stance)) ctx.sound.play("select");
-        else ctx.sound.play("error");
-        return true;
-    }
-
-    if (action === "clear-province-troops") {
-        const site = state.selected;
-        if (site === null || !ctx.engine.clearProvinceTroops(site)) {
+    if (action === "recruit-unit") {
+        const kind = Number(data.kind);
+        if ((kind !== 0 && kind !== 1 && kind !== 2) || !ctx.engine.recruitUnit(kind)) {
             ctx.sound.play("error");
             ctx.toast(t("actions.economy.train.fail"));
         } else {
+            ctx.sound.play("recruit");
+            ctx.toast(t("actions.economy.train.success"));
+        }
+        return true;
+    }
+
+    if (action === "cancel-unit-order") {
+        const orderId = Number(data.order);
+        if (!ctx.engine.cancelUnitOrder(orderId)) {
+            ctx.sound.play("error");
+            ctx.toast(t("actions.economy.order.cancel.fail"));
+        } else {
             ctx.sound.play("select");
+            ctx.toast(t("actions.economy.order.cancel.success"));
         }
         return true;
     }
 
     if (action === "disband-regiment") {
-        const site = state.selected;
+        const armyId = Number(data.army);
         const kind = Number(data.kind);
-        if (site === null || (kind !== 0 && kind !== 1 && kind !== 2) || !ctx.engine.disbandRegiment(site, kind)) {
+        if (!state.armies.has(armyId) || (kind !== 0 && kind !== 1 && kind !== 2)
+            || !ctx.engine.disbandRegiment(armyId, kind)) {
             ctx.sound.play("error");
-            ctx.toast(t("actions.economy.train.fail"));
+            ctx.toast(t("actions.economy.disband.fail"));
         } else {
             ctx.sound.play("select");
+            ctx.toast(t("actions.economy.disband.success"));
+        }
+        return true;
+    }
+
+    if (action === "assign-legion") {
+        const armyId = Number(data.army);
+        const stateId = Number(data.state);
+        if (!state.armies.has(armyId) || !state.states[stateId]
+            || !ctx.engine.assignLegion(armyId, stateId)) {
+            ctx.sound.play("error");
+            ctx.toast(t("actions.economy.assign.fail"));
+        } else {
+            ctx.sound.play("select");
+            ctx.toast(t("actions.economy.assign.success", { name: state.states[stateId].name }));
+        }
+        return true;
+    }
+
+    if (action === "recall-legion") {
+        const armyId = Number(data.army);
+        if (!state.armies.has(armyId) || !ctx.engine.recallLegion(armyId)) {
+            ctx.sound.play("error");
+            ctx.toast(t("actions.economy.recall.fail"));
+        } else {
+            ctx.sound.play("select");
+            ctx.toast(t("actions.economy.recall.success"));
+        }
+        return true;
+    }
+
+    if (action === "attack-state") {
+        const stateId = Number(data.state);
+        const battleId = state.states[stateId] ? ctx.engine.attackState(stateId) : null;
+        if (battleId === null) {
+            ctx.sound.play("error");
+            ctx.toast(t("actions.economy.attack.fail"));
+        } else {
+            ctx.sound.play("attack");
+            ctx.toast(t("actions.economy.attack.success", { name: state.states[stateId].name }));
         }
         return true;
     }

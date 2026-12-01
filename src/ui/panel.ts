@@ -1,6 +1,6 @@
-import { gameText, html } from "./text.ts";
-import { rawTooltipAttrs, tooltipAttrs } from "./tooltip.ts";
-import { renderUiView, trustedParts } from "./view.ts";
+import { gameText, html } from "../common/text/text.ts";
+import { rawTooltipAttrs, tooltipAttrs } from "../common/dom/tooltip.ts";
+import { renderUiView, trustedParts } from "../common/dom/view.ts";
 
 /** Shared panel chrome: every panel head carries title, optional [i] help and a right-aligned status. */
 
