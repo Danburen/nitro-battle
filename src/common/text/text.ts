@@ -12,6 +12,7 @@ import type { MessageKey } from "../../i18n/index.ts";
 import { unwrapRawHtml } from "./safeHtml.ts";
 import { getActiveTokenValueResolver } from "./tokenValues.ts";
 import type { TokenValueResolver } from "./tokenValues.ts";
+import { assetUrl } from "../assets.ts";
 
 export {
     RELATION_COLORS, TEXT_TERMS, chipToken, compactNumber, escapeGameText, escapeHtml, game, peopleCount, signClass, signedCompact,
@@ -31,10 +32,12 @@ export function termLabel(id: string): string {
 }
 
 export function iconMaskStyle(name: string, ink?: string): string {
-    // Masked glyphs ink themselves with currentColor, so `ink` tints one icon.
+    // Masked glyphs ink themselves with currentColor, so `ink` tints one icon. The URL must be
+    // absolute: the consuming stylesheet would otherwise resolve `./assets/…` against itself.
+    const src = assetUrl(`icons/${name}.svg`);
     return ink
-        ? `style="--icon:url('./assets/icons/${name}.svg');color:${ink}"`
-        : `style="--icon:url('./assets/icons/${name}.svg')"`;
+        ? `style="--icon:url('${src}');color:${ink}"`
+        : `style="--icon:url('${src}')"`;
 }
 
 function semanticClass(semantic: string): string {

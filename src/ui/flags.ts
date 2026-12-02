@@ -2,6 +2,7 @@ import type { GameState } from "../game/types/state.ts";
 import type { Nation } from "../game/types/entities.ts";
 import { t } from "../i18n/index.ts";
 import { escapeHtml } from "../common/text/text.ts";
+import { assetUrl } from "../common/assets.ts";
 
 /**
  * Procedural flags in the Stellaris tradition: a nation colour plus one
@@ -62,7 +63,7 @@ export function nationFlagHtml(nation: Pick<Nation, "color" | "name">, size = 24
     const spec = nationFlagSpec(nation);
     const height = Math.max(12, Math.round(size * 0.6));
     const label = t("misc.flags.ariaLabel", { name: nation.name });
-    return `<span class="nation-flag" role="img" aria-label="${escapeHtml(label)}" style="--flag-w:${size}px;--flag-h:${height}px;--flag-bg:${escapeHtml(spec.color)};--flag-fg:${spec.accent};--flag-emblem:url('./assets/flags/emblem-${spec.emblem}.svg')"><i></i></span>`;
+    return `<span class="nation-flag" role="img" aria-label="${escapeHtml(label)}" style="--flag-w:${size}px;--flag-h:${height}px;--flag-bg:${escapeHtml(spec.color)};--flag-fg:${spec.accent};--flag-emblem:url('${assetUrl(`flags/emblem-${spec.emblem}.svg`)}')"><i></i></span>`;
 }
 
 /** State-aware variant, kept as the single entry point for callers with a game state. */

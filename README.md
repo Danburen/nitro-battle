@@ -1,5 +1,7 @@
 # Nitro Battle
 
+English | [中文](docs/README-zh.md)
+
 A single-player, turn-based grand strategy game with zero runtime dependencies. A Voronoi-generated continent is split into provinces and states; you recruit regiments, contest neighbouring states, manage a six-resource economy, and deal with rival AI nations through war, peace, trade and defensive pacts. The same codebase runs in the browser and as an Electron desktop app.
 
 ## 🎮 What's Nitro Battle
@@ -49,6 +51,6 @@ Architecture notes live in [`.ai/PROJECT.md`](.ai/PROJECT.md); AI tendencies are
 
 ## 📜 License
 
-[MIT](LICENSE) © 2026 Cong Huang.
+[MIT](LICENSE)
 
 UI icons under `public/assets/icons/` come from [Lucide](https://lucide.dev/) (`lucide-static` v1.79.0) and are licensed under **ISC**; every SVG keeps its original `@license` header. Nation flag emblems under `public/assets/flags/` are original monochrome artwork drawn for this project.

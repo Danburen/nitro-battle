@@ -3,7 +3,9 @@
  * (icon, ink, size) into a tinted tile so the map can stamp them cheaply.
  * The UI reaches the same artwork through CSS masks (`common/text/text.ts`).
  */
-const ICON_DIR = "./assets/icons/";
+import { assetUrl } from "../common/assets.ts";
+
+const ICON_DIR = "icons/";
 
 const images = new Map<string, HTMLImageElement>();
 const tiles = new Map<string, HTMLCanvasElement>();
@@ -18,7 +20,7 @@ function imageFor(name: string): HTMLImageElement {
     let image = images.get(name);
     if (!image) {
         image = new Image();
-        image.src = `${ICON_DIR}${name}.svg`;
+        image.src = assetUrl(`${ICON_DIR}${name}.svg`);
         image.addEventListener("load", () => { version++; });
         images.set(name, image);
     }
