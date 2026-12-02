@@ -11,6 +11,8 @@ import type { Vec2, VoronoiGraph } from "../game/terrain/voronoi/index.ts";
 
 const BIOME_RGB = BIOME_VALUES.map((biome) => hexToRgb(BIOME_PROFILES[biome].color));
 
+export type Rgb = readonly [number, number, number];
+
 /** Per-season color grade: tint rgb, blend amount, desaturation. Index = season. */
 const SEASON_GRADES: ReadonlyArray<{ tint: readonly [number, number, number]; amount: number; desat: number }> = [
     { tint: [140, 220, 150], amount: 0.05, desat: 0 },
@@ -19,25 +21,31 @@ const SEASON_GRADES: ReadonlyArray<{ tint: readonly [number, number, number]; am
     { tint: [148, 178, 224], amount: 0.24, desat: 0.5 },
 ];
 
-/** Biome color of one cell, shaded by elevation and graded by season. */
-export function cellFillColor(map: BiomeMap, site: number, season = -1): string {
+/** Apply the shared season grade to any biome color; used by both L1 and the detail layer. */
+export function gradeColor(rgb: Rgb, season = -1): Rgb {
     const grade = season >= 0 && season < SEASON_GRADES.length ? SEASON_GRADES[season] : null;
-    let rgb = shade(BIOME_RGB[map.biomeAt(site)], map.elevation[site]);
-    if (grade) {
-        if (grade.desat > 0) {
-            const luma = rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11;
-            rgb = [
-                rgb[0] + (luma - rgb[0]) * grade.desat,
-                rgb[1] + (luma - rgb[1]) * grade.desat,
-                rgb[2] + (luma - rgb[2]) * grade.desat,
-            ];
-        }
-        rgb = [
-            rgb[0] + (grade.tint[0] - rgb[0]) * grade.amount,
-            rgb[1] + (grade.tint[1] - rgb[1]) * grade.amount,
-            rgb[2] + (grade.tint[2] - rgb[2]) * grade.amount,
+    if (!grade) return rgb;
+
+    let out = rgb;
+    if (grade.desat > 0) {
+        const luma = out[0] * 0.3 + out[1] * 0.59 + out[2] * 0.11;
+        out = [
+            out[0] + (luma - out[0]) * grade.desat,
+            out[1] + (luma - out[1]) * grade.desat,
+            out[2] + (luma - out[2]) * grade.desat,
         ];
     }
+    return [
+        out[0] + (grade.tint[0] - out[0]) * grade.amount,
+        out[1] + (grade.tint[1] - out[1]) * grade.amount,
+        out[2] + (grade.tint[2] - out[2]) * grade.amount,
+    ];
+}
+
+/** Biome color of one cell, shaded by elevation and graded by season. */
+export function cellFillColor(map: BiomeMap, site: number, season = -1): string {
+    const rgb = gradeColor(shade(BIOME_RGB[map.biomeAt(site)], map.elevation[site]), season);
+
     return `rgb(${rgb[0] | 0}, ${rgb[1] | 0}, ${rgb[2] | 0})`;
 }
 

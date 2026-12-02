@@ -6,6 +6,9 @@ import { pMod } from "../common/math/math.ts";
  */
 export const MIN_MAX_ZOOM = 3.5;
 
+/** Screen size reference: world-sized UI stops growing once zoom passes this. */
+export const UI_REFERENCE_ZOOM = 3.5;
+
 /**
  * The map is a torus: a viewport wider or taller than the map itself would
  * repeat the same cells and break wrapped rendering. Keep the visible strip
@@ -23,6 +26,11 @@ export class Camera {
     private viewH = 0;
     /** Vertical foreshortening of the map plane; 1 is straight top-down. */
     tilt = 1;
+    /**
+     * Optional absolute ceiling. The renderer raises it for the province map,
+     * which has a detail layer, and clears it for modes that do not.
+     */
+    zoomCeiling: number | null = null;
 
     constructor(worldW: number, worldH: number) {
         this.worldW = worldW;
@@ -54,7 +62,12 @@ export class Camera {
         const shortSide = Math.min(this.worldW, this.worldH);
         if (!(shortSide > 0)) return MIN_MAX_ZOOM;
         const wide = Math.max(this.viewW, this.viewH) / shortSide;
-        return Math.max(MIN_MAX_ZOOM, wide, this.minZoom);
+        const natural = Math.max(MIN_MAX_ZOOM, wide, this.minZoom);
+        if (this.zoomCeiling === null) return natural;
+
+        // An explicit ceiling wins over the viewport-derived one, but never
+        // drops below the zoom-out floor.
+        return Math.max(this.minZoom, this.zoomCeiling);
     }
 
     private clampZoom(value: number): number {

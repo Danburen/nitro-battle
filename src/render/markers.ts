@@ -124,8 +124,9 @@ export function drawCityMarkers(
     state: GameState,
     site: number,
     options: MarkerOptions,
+    alpha = 1,
 ): void {
-    if (options.constructionActive || options.mapMode !== "province") return;
+    if (alpha <= 0 || options.constructionActive || options.mapMode !== "province") return;
     const { graph, terrain, provinces } = state;
     if (!terrain.passable[site]) return;
     const province = provinces[site];
@@ -135,7 +136,12 @@ export function drawCityMarkers(
         || (!urban && options.zoom < SETTLEMENT_MARKER_MIN_ZOOM)) return;
     const cell = graph.cells[site];
     const center = cell.bounded ? cell.centroid : graph.sites[site];
-    drawCityMarker(ctx, center, graph.domain.width, graph.domain.height, regionType, province.isCapital, options.tilt);
+    // Past 4x the sprite keeps its screen size instead of growing with the map.
+    const scale = Math.min(1, 4 / options.zoom);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawCityMarker(ctx, center, graph.domain.width, graph.domain.height, regionType, province.isCapital, options.tilt, scale);
+    ctx.restore();
 }
 
 /** Icon-and-count rows for every province in the resource map mode. */
@@ -422,10 +428,12 @@ export function drawCityMarker(
     regionType: RegionType = "remoteCity",
     capital = false,
     tilt = 1,
+    scale = 1,
 ): void {
-    const size = regionType === "metropolis" ? 11.5
+    const size = (regionType === "metropolis" ? 11.5
         : regionType === "developedCity" || regionType === "remoteCity" ? 9.8
-            : 7.2;
+            : 7.2) * scale;
+    const inheritedAlpha = ctx.globalAlpha;
     const kind: SpriteKind = capital && regionType === "metropolis" ? "capitalMetropolis" : regionType;
     for (let ox = -1; ox <= 1; ox++) {
         for (let oy = -1; oy <= 1; oy++) {
@@ -435,7 +443,7 @@ export function drawCityMarker(
             if (tilt < 1) {
                 // A flat contact shadow anchors the billboarded blocks to the ground.
                 ctx.save();
-                ctx.globalAlpha = 0.2;
+                ctx.globalAlpha = 0.2 * inheritedAlpha;
                 ctx.fillStyle = "#05080d";
                 ctx.beginPath();
                 ctx.ellipse(x, y + size * 0.45, size * 0.55, Math.max(1, size * 0.2), 0, 0, Math.PI * 2);
@@ -449,7 +457,7 @@ export function drawCityMarker(
                 ctx.scale(1, 1 / tilt);
                 ctx.translate(-x, -y);
             }
-            drawSprite(ctx, kind, x, y + 2, size);
+            drawSprite(ctx, kind, x, y + 2 * scale, size);
             ctx.restore();
         }
     }

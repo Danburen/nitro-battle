@@ -103,14 +103,15 @@ export function drawTerrainObjectsCell(
     city: TerrainCity,
     tilt = 1,
     centerOverride?: Vec2,
+    alpha = 1,
 ): void {
     const place = placementFor(graph, map, site, city, centerOverride);
-    if (!place) return;
+    if (!place || alpha <= 0) return;
     const { stamp, center, scale, offsets } = place;
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = 0.68;
+    ctx.globalAlpha = 0.68 * alpha;
     for (const [dx, dy] of offsets) {
         ctx.save();
         ctx.translate(

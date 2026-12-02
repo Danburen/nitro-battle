@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Town Generator - 形态 × 发展等级</title>
+    <style>
+        body { background: #1a1a1a; margin: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; color: white; font-family: sans-serif; }
+        canvas { border: 1px solid #444; box-shadow: 0 4px 12px rgba(0,0,0,0.5); image-rendering: pixelated; }
+        .controls { margin-bottom: 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; justify-content: center; }
+        button { background: #333; color: white; border: 1px solid #555; padding: 10px 20px; cursor: pointer; font-size: 16px; border-radius: 4px; }
+        button:hover { background: #444; }
+        select { background: #333; color: white; border: 1px solid #555; padding: 10px 12px; font-size: 16px; border-radius: 4px; }
+        label { font-size: 14px; display: flex; flex-direction: column; gap: 4px; color: #aaa; }
+        .legend { display: flex; gap: 15px; font-size: 14px; }
+        .legend-item { display: flex; align-items: center; gap: 5px; }
+        .color-box { width: 16px; height: 16px; border-radius: 2px; border: 1px solid rgba(0,0,0,0.3); }
+    </style>
+    <base target="_blank">
+</head>
+<body>
+<div class="controls">
+    <label>城市形态（随等级自动）
+        <select id="modeSelect" disabled>
+            <option value="mixed">混合（方格 + 放射）</option>
+            <option value="grid">方格网状</option>
+            <option value="radial">放射辐射</option>
+            <option value="organic">有机自然</option>
+            <option value="satellite">卫星城镇</option>
+        </select>
+    </label>
+    <label>发展等级（地形类型）
+        <select id="levelSelect" onchange="generate()">
+            <option value="remote-rural">偏远乡村</option>
+            <option value="rich-rural">发达乡村</option>
+            <option value="remote-city">偏远城市</option>
+            <option value="rich-city">发达城市</option>
+            <option value="metro">大都会</option>
+        </select>
+    </label>
+    <button onclick="generate()">重新生成 (New Seed)</button>
+    <div class="legend">
+        <div class="legend-item"><div class="color-box" style="background:#76a05c"></div> 草地</div>
+        <div class="legend-item"><div class="color-box" style="background:#b4a286"></div> 道路</div>
+        <div class="legend-item"><div class="color-box" style="background:#cbd5e0"></div> 民居</div>
+        <div class="legend-item"><div class="color-box" style="background:#4a5568"></div> 高楼</div>
+    </div>
+</div>
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const TILE_SIZE = 10;
+    const GRID_SIZE = 49;
+    const RADIUS = Math.floor(GRID_SIZE / 2);
+
+    canvas.width = GRID_SIZE * TILE_SIZE;
+    canvas.height = GRID_SIZE * TILE_SIZE;
+
+    const T_EMPTY = 0;
+    const T_ROAD = 1;
+    const T_HOUSE = 2;
+    const T_TOWER = 3;
+
+    let grid = [];
+    let seed = 0;
+    let villages = [];
+    let mode = 'mixed';
+    let level = 'remote-rural';
+
+    // ---------- 形态配置：决定路网结构 ----------
+    const MODE_CONFIG = {
+        mixed:     { gridHalf: 11, gridGap: 4, gridHole: 0.20, curves: 5, branches: 7,  curve: 0.12, fork: 0.35, mainDepth: 22, villageN: [6, 8],  vDist: [0.78, 0.95] },
+        grid:      { gridHalf: 14, gridGap: 3, gridHole: 0.05, curves: 0, branches: 4,  curve: 0.05, fork: 0.15, mainDepth: 10, villageN: [3, 4],  vDist: [0.70, 0.85] },
+        radial:    { gridHalf: 0,  gridGap: 3, gridHole: 0.12, curves: 0, branches: 10, curve: 0.08, fork: 0.45, mainDepth: 18, villageN: [5, 7],  vDist: [0.80, 0.95] },
+        organic:   { gridHalf: 0,  gridGap: 3, gridHole: 0.12, curves: 0, branches: 5,  curve: 0.30, fork: 0.50, mainDepth: 18, villageN: [4, 6],  vDist: [0.75, 0.95] },
+        satellite: { gridHalf: 7,  gridGap: 3, gridHole: 0.12, curves: 2, branches: 4,  curve: 0.10, fork: 0.20, mainDepth: 12, villageN: [10, 12],vDist: [0.80, 0.95] }
+    };
+
+    // ---------- 等级配置：决定建筑规模 / 密度 / 高楼配比 ----------
+    const LEVEL_CONFIG = {
+        'remote-rural': { spare: 0.85, urbanR: 0.25, towerProb: 0.00, block22: 0.00, block21: 0.00, villageMul: 1.30, vRadiusMul: 0.8, roadMul: 0.70, allowTower: false, houseOnly: true,  gridHalfMul: 0.30, gridHole: 0.55, gridGap: 5 },
+        'rich-rural':   { spare: 0.60, urbanR: 0.35, towerProb: 0.05, block22: 0.00, block21: 0.10, villageMul: 1.00, vRadiusMul: 1.1, roadMul: 0.85, allowTower: false, houseOnly: false, gridHalfMul: 0.55, gridHole: 0.30, gridGap: 4 },
+        'remote-city':  { spare: 0.28, urbanR: 0.55, towerProb: 0.35, block22: 0.20, block21: 0.18, villageMul: 0.70, vRadiusMul: 1.0, roadMul: 1.00, allowTower: true,  houseOnly: false, gridHalfMul: 1.00, gridHole: 0.12, gridGap: 3 },
+        'rich-city':    { spare: 0.10, urbanR: 0.70, towerProb: 0.65, block22: 0.42, block21: 0.28, villageMul: 0.40, vRadiusMul: 1.0, roadMul: 1.15, allowTower: true,  houseOnly: false, gridHalfMul: 1.00, gridHole: 0.18, gridGap: 4 },
+        'metro':        { spare: 0.02, urbanR: 0.85, towerProb: 0.85, block22: 0.55, block21: 0.32, villageMul: 0.15, vRadiusMul: 0.8, roadMul: 1.30, allowTower: true,  houseOnly: false, gridHalfMul: 1.00, gridHole: 0.15, gridGap: 4 }
+    };
+
+    function cfg() { return MODE_CONFIG[mode] || MODE_CONFIG.mixed; }
+    function lvl() { return LEVEL_CONFIG[level] || LEVEL_CONFIG['remote-rural']; }
+
+    // 等级 → 固定路网形态：乡村/小城市用放射，大城市/大都会用混合
+    const LEVEL_MODE = {
+        'remote-rural': 'radial',
+        'rich-rural':   'radial',
+        'remote-city':  'radial',
+        'rich-city':    'mixed',
+        'metro':        'mixed'
+    };
+
+    function random() {
+        let x = Math.sin(seed++) * 10000;
+        return x - Math.floor(x);
+    }
+
+    function isInsideCell(x, y) {
+        return Math.hypot(x - RADIUS, y - RADIUS) < RADIUS - 1;
+    }
+
+    function init() {
+        grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(T_EMPTY));
+        villages = [];
+        seed = Math.random() * 10000;
+    }
+
+    // ---------- 中心路网（方格 / 联络小路） ----------
+    function generateCentralNetwork() {
+        const c = cfg(), L = lvl();
+        const cx = RADIUS, cy = RADIUS;
+        const half = Math.round(c.gridHalf * L.gridHalfMul);
+        if (half <= 0) return;
+
+        grid[cy][cx] = T_ROAD;
+
+        let y = cy - half;
+        while (y <= cy + half) {
+            for (let x = cx - half; x <= cx + half; x++) {
+                if (!isInsideCell(x, y)) continue;
+                if (random() < L.gridHole) continue;
+                grid[y][x] = T_ROAD;
+            }
+            y += L.gridGap + Math.floor(random() * 2);
+        }
+
+        let x = cx - half;
+        while (x <= cx + half) {
+            for (let yy = cy - half; yy <= cy + half; yy++) {
+                if (!isInsideCell(x, yy)) continue;
+                if (random() < L.gridHole) continue;
+                grid[yy][x] = T_ROAD;
+            }
+            x += L.gridGap + Math.floor(random() * 2);
+        }
+
+        const curveCount = L.gridHalfMul >= 1 ? c.curves : Math.floor(c.curves * L.gridHalfMul);
+        for (let i = 0; i < curveCount; i++) {
+            let ang = random() * Math.PI * 2;
+            let sx = Math.round(cx + (random() - 0.5) * 10);
+            let sy = Math.round(cy + (random() - 0.5) * 10);
+            for (let d = 0; d < 10; d++) {
+                ang += (random() - 0.5) * 0.25;
+                const nx = Math.round(sx + Math.cos(ang) * d);
+                const ny = Math.round(sy + Math.sin(ang) * d);
+                if (!isInsideCell(nx, ny)) break;
+                grid[ny][nx] = T_ROAD;
+            }
+        }
+    }
+
+    function isTooCrowded(x, y, currentAngle) {
+        let isHorizontal = Math.abs(Math.cos(currentAngle)) > Math.abs(Math.sin(currentAngle));
+        for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+                if (dx === 0 && dy === 0) continue;
+                const nx = x + dx, ny = y + dy;
+                if (nx >= 0 && nx < GRID_SIZE && ny >= 0 && ny < GRID_SIZE) {
+                    if (grid[ny][nx] === T_ROAD) {
+                        if (isHorizontal && dx === 0) return true;
+                        if (!isHorizontal && dy === 0) return true;
+                        if (Math.abs(dx) === 1 && Math.abs(dy) === 1) return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // ---------- 树枝状放射道路 ----------
+    function generateMainRoads() {
+        const c = cfg(), L = lvl();
+        const cx = RADIUS, cy = RADIUS;
+        const branches = Math.max(3, Math.round(c.branches * L.roadMul));
+        for (let b = 0; b < branches; b++) {
+            let angle = (b / branches) * Math.PI * 2 + (random() - 0.5) * 0.3;
+            growRoad(cx, cy, angle, 0, c.curve, c.mainDepth, c.fork);
+        }
+    }
+
+    function growRoad(x, y, angle, depth, curveAmount, maxDepth, forkProb) {
+        if (depth > maxDepth) return;
+        let step = 1 + Math.floor(random() * 2);
+
+        for (let i = 0; i < step; i++) {
+            angle += (random() - 0.5) * curveAmount;
+            let nx = Math.round(x + Math.cos(angle));
+            let ny = Math.round(y + Math.sin(angle));
+
+            if (!isInsideCell(nx, ny)) return;
+            if (grid[ny][nx] === T_ROAD) return;
+            if (depth > 8 && isTooCrowded(nx, ny, angle)) return;
+
+            grid[ny][nx] = T_ROAD;
+            x = nx; y = ny;
+        }
+
+        if (depth > 3 && depth < 10 && random() < forkProb) {
+            let forkAngle = angle + (random() > 0.5 ? 1 : -1) * (Math.PI / 3 + random() * 0.3);
+            growRoad(x, y, forkAngle, depth + 1, curveAmount * 1.2, maxDepth, forkProb);
+        }
+
+        if (random() < 0.9) {
+            growRoad(x, y, angle, depth + 1, curveAmount, maxDepth, forkProb);
+        }
+    }
+
+    // ---------- 外围卫星聚落 ----------
+    function generateSatelliteVillages() {
+        const c = cfg(), L = lvl();
+        const cx = RADIUS, cy = RADIUS;
+        const baseN = c.villageN[0] + Math.floor(random() * (c.villageN[1] - c.villageN[0] + 1));
+        const numVillages = Math.max(0, Math.round(baseN * L.villageMul));
+
+        for (let i = 0; i < numVillages; i++) {
+            let angle = random() * Math.PI * 2;
+            let dist = RADIUS * (c.vDist[0] + random() * (c.vDist[1] - c.vDist[0]));
+            let vx = Math.floor(cx + Math.cos(angle) * dist);
+            let vy = Math.floor(cy + Math.sin(angle) * dist);
+
+            if (!isInsideCell(vx, vy)) continue;
+
+            const baseR = 1 + Math.floor(random() * 2);
+            const vr = Math.max(1, Math.round(baseR * L.vRadiusMul));
+            villages.push({ x: vx, y: vy, r: vr });
+
+            let roadAngle = random() * Math.PI;
+            for (let d = -vr; d <= vr; d++) {
+                let rx = Math.round(vx + Math.cos(roadAngle) * d);
+                let ry = Math.round(vy + Math.sin(roadAngle) * d);
+                if (isInsideCell(rx, ry) && grid[ry][rx] === T_EMPTY) grid[ry][rx] = T_ROAD;
+            }
+            let perp = roadAngle + Math.PI / 2;
+            for (let d = -vr; d <= vr; d++) {
+                let rx = Math.round(vx + Math.cos(perp) * d);
+                let ry = Math.round(vy + Math.sin(perp) * d);
+                if (isInsideCell(rx, ry) && grid[ry][rx] === T_EMPTY) grid[ry][rx] = T_ROAD;
+            }
+
+            let toCenter = Math.atan2(cy - vy, cx - vx);
+            for (let d = 1; d <= 3; d++) {
+                let rx = Math.round(vx + Math.cos(toCenter) * d);
+                let ry = Math.round(vy + Math.sin(toCenter) * d);
+                if (isInsideCell(rx, ry) && grid[ry][rx] === T_EMPTY) grid[ry][rx] = T_ROAD;
+            }
+        }
+    }
+
+    function villageAt(x, y) {
+        for (const v of villages) {
+            if (Math.hypot(x - v.x, y - v.y) <= v.r) return v;
+        }
+        return null;
+    }
+
+    // ---------- 建筑生成 ----------
+    function placeBuildings() {
+        const L = lvl();
+        let validSpots = [];
+        for (let y = 1; y < GRID_SIZE - 1; y++) {
+            for (let x = 1; x < GRID_SIZE - 1; x++) {
+                if (grid[y][x] !== T_EMPTY || !isInsideCell(x, y)) continue;
+                let hasRoad = false;
+                for (let dy = -1; dy <= 1; dy++) {
+                    for (let dx = -1; dx <= 1; dx++) {
+                        if (grid[y + dy][x + dx] === T_ROAD) hasRoad = true;
+                    }
+                }
+                if (hasRoad) validSpots.push({ x, y });
+            }
+        }
+
+        validSpots.sort(() => random() - 0.5);
+
+        for (const spot of validSpots) {
+            const { x, y } = spot;
+            if (grid[y][x] !== T_EMPTY) continue;
+
+            const distToCenter = Math.hypot(x - RADIUS, y - RADIUS) / RADIUS;
+            const v = villageAt(x, y);
+            const isUrban = distToCenter < L.urbanR;
+
+            if (!v && !isUrban && random() < L.spare) continue;
+
+            let bw = 1, bh = 1;
+            if (isUrban && !L.houseOnly) {
+                if (distToCenter < 0.3 && random() < L.block22) { bw = 2; bh = 2; }
+                else if (random() < L.block21) { bw = 2; bh = 1; }
+            } else if (!v && !L.houseOnly && random() < 0.1) {
+                bw = 1; bh = 2;
+            }
+
+            const gap = (isUrban || v) ? 0 : 1;
+            let canPlace = true;
+            for (let dy = 0; dy < bh; dy++) {
+                for (let dx = 0; dx < bw; dx++) {
+                    const nx = x + dx, ny = y + dy;
+                    if (!isInsideCell(nx, ny) || grid[ny][nx] !== T_EMPTY) { canPlace = false; break; }
+                    for (let oy = -gap; oy <= gap; oy++) {
+                        for (let ox = -gap; ox <= gap; ox++) {
+                            if (grid[ny + oy][nx + ox] >= T_HOUSE) { canPlace = false; break; }
+                        }
+                    }
+                    if (!canPlace) break;
+                }
+                if (!canPlace) break;
+            }
+
+            if (canPlace) {
+                const isTower = L.allowTower && isUrban && distToCenter < 0.35 && random() < L.towerProb;
+                for (let dy = 0; dy < bh; dy++) {
+                    for (let dx = 0; dx < bw; dx++) {
+                        grid[y + dy][x + dx] = isTower ? T_TOWER : T_HOUSE;
+                    }
+                }
+            }
+        }
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#76a05c';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let y = 0; y < GRID_SIZE; y++) {
+            for (let x = 0; x < GRID_SIZE; x++) {
+                const t = grid[y][x];
+                const px = x * TILE_SIZE;
+                const py = y * TILE_SIZE;
+
+                if (t === T_ROAD) {
+                    ctx.fillStyle = '#b4a286';
+                    ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+                } else if (t === T_HOUSE) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.2)';
+                    ctx.fillRect(px + 1, py + 1, TILE_SIZE, TILE_SIZE);
+                    ctx.fillStyle = '#cbd5e0';
+                    ctx.fillRect(px, py, TILE_SIZE - 1, TILE_SIZE - 1);
+                } else if (t === T_TOWER) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+                    ctx.fillRect(px + 1, py + 1, TILE_SIZE, TILE_SIZE);
+                    ctx.fillStyle = '#4a5568';
+                    ctx.fillRect(px, py, TILE_SIZE - 1, TILE_SIZE - 1);
+                    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+                    ctx.fillRect(px, py, TILE_SIZE - 1, 2);
+                }
+            }
+        }
+    }
+
+    function generate() {
+        level = document.getElementById('levelSelect').value;
+        mode = LEVEL_MODE[level] || 'radial';
+        document.getElementById('modeSelect').value = mode;
+        init();
+        generateCentralNetwork();
+        generateMainRoads();
+        generateSatelliteVillages();
+        placeBuildings();
+        draw();
+    }
+
+    window.onload = generate;
+</script>
+</body>
+</html>
+<!-- （注：内容由AI生成） -->

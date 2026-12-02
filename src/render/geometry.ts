@@ -57,6 +57,7 @@ export function drawEdges(
     state: GameState,
     sites: Iterable<number>,
     mapMode: MapMode,
+    lineScale = 1,
 ): void {
     const { graph, terrain, provinces } = state;
     const { width, height } = graph.domain;
@@ -97,27 +98,27 @@ export function drawEdges(
 
     ctx.lineCap = "round";
     ctx.strokeStyle = "rgba(13, 17, 23, 0.22)";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1 * lineScale;
     ctx.beginPath();
     for (const [a, b] of hairlines) drawWrappedLine(ctx, a, b, width, height, true, true, false);
     ctx.stroke();
 
     const stateMode = mapMode === "state";
     ctx.strokeStyle = "rgba(13, 17, 23, 0.55)";
-    ctx.lineWidth = stateMode ? 2.4 : 1.6;
+    ctx.lineWidth = (stateMode ? 2.4 : 1.6) * lineScale;
     ctx.beginPath();
     for (const [a, b] of coasts) drawWrappedLine(ctx, a, b, width, height, true, true, false);
     ctx.stroke();
 
     ctx.strokeStyle = stateMode ? "rgba(13, 17, 23, 0.5)" : "rgba(13, 17, 23, 0.38)";
-    ctx.lineWidth = stateMode ? 2 : 1.3;
+    ctx.lineWidth = (stateMode ? 2 : 1.3) * lineScale;
     ctx.beginPath();
     for (const [a, b] of stateLines) drawWrappedLine(ctx, a, b, width, height, true, true, false);
     ctx.stroke();
 
     // Nation borders: one unified dark line, deeper than province/state lines.
     ctx.strokeStyle = "rgba(13, 17, 23, 0.92)";
-    ctx.lineWidth = stateMode ? 3.2 : 2.2;
+    ctx.lineWidth = (stateMode ? 3.2 : 2.2) * lineScale;
     ctx.beginPath();
     for (const [a, b] of borders) drawWrappedLine(ctx, a, b, width, height, true, true, false);
     ctx.stroke();

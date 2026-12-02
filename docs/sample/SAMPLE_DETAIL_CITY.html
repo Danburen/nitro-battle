@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>有机城镇生成器 · 50x50 小中心 + 卫星孤岛</title>
+    <style>
+        body { background: #1a1a1a; margin: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; color: white; font-family: sans-serif; }
+        canvas { border: 1px solid #444; box-shadow: 0 4px 12px rgba(0,0,0,0.5); image-rendering: pixelated; }
+        .controls { margin-bottom: 20px; display: flex; gap: 20px; align-items: center; }
+        button { background: #333; color: white; border: 1px solid #555; padding: 10px 20px; cursor: pointer; font-size: 16px; border-radius: 4px; }
+        button:hover { background: #444; }
+        .legend { display: flex; gap: 15px; font-size: 14px; }
+        .legend-item { display: flex; align-items: center; gap: 5px; }
+        .color-box { width: 16px; height: 16px; border-radius: 2px; border: 1px solid rgba(0,0,0,0.3); }
+    </style>
+</head>
+<body>
+    <div class="controls">
+        <button onclick="generate()">重新生成 (New Seed)</button>
+        <div class="legend">
+            <div class="legend-item"><div class="color-box" style="background:#76a05c"></div> 草地</div>
+            <div class="legend-item"><div class="color-box" style="background:#b4a286"></div> 道路</div>
+            <div class="legend-item"><div class="color-box" style="background:#cbd5e0"></div> 民居</div>
+            <div class="legend-item"><div class="color-box" style="background:#4a5568"></div> 高楼</div>
+        </div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // --- 恢复 50x50 地图 ---
+        const TILE_SIZE = 10;
+        const GRID_SIZE = 50;          // 50x50，比原版49稍大一点点方便布局
+        const RADIUS = Math.floor(GRID_SIZE / 2); // 25
+        
+        canvas.width = GRID_SIZE * TILE_SIZE;
+        canvas.height = GRID_SIZE * TILE_SIZE;
+
+        const T_EMPTY = 0;
+        const T_ROAD = 1;
+        const T_HOUSE = 2;
+        const T_TOWER = 3;
+
+        let grid = [];
+        let seed = 0;
+
+        function random() {
+            let x = Math.sin(seed++) * 10000;
+            return x - Math.floor(x);
+        }
+
+        function isInsideCell(x, y) {
+            return Math.hypot(x - RADIUS, y - RADIUS) < RADIUS - 1;
+        }
+
+        function init() {
+            grid = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(T_EMPTY));
+            seed = Math.random() * 10000;
+        }
+
+        // 智能道路密度检测（保留，用于树枝状道路和村落）
+        function isTooCrowded(x, y, currentAngle) {
+            let isHorizontal = Math.abs(Math.cos(currentAngle)) > Math.abs(Math.sin(currentAngle));
+            for (let dy = -1; dy <= 1; dy++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && nx < GRID_SIZE && ny >= 0 && ny < GRID_SIZE) {
+                        if (grid[ny][nx] === T_ROAD) {
+                            if (isHorizontal && dx === 0) return true;
+                            if (!isHorizontal && dy === 0) return true;
+                            if (Math.abs(dx) === 1 && Math.abs(dy) === 1) return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        // --- 中心网状道路：小核心、稀疏网状、不完整 ---
+        function generateCentralWeb() {
+            const center = RADIUS;
+            // 核心区半径缩小：0.4 倍半径，即约 10 格半径
+            const webRadius = Math.floor(RADIUS * 0.4); // 25*0.4 = 10
+
+            // 先清空核心区内的道路
+            for (let y = center - webRadius; y <= center + webRadius; y++) {
+                for (let x = center - webRadius; x <= center + webRadius; x++) {
+                    if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE && isInsideCell(x, y)) {
+                        if (grid[y][x] === T_ROAD) grid[y][x] = T_EMPTY;
+                    }
+                }
+            }
+
+            // 1. 横向道路：间距 3~4 格一条，只保留部分
+            for (let y = center - webRadius; y <= center + webRadius; y++) {
+                const distToCenterY = Math.abs(y - center) / webRadius;
+                let spacing = distToCenterY < 0.4 ? 3 : 4;
+                if ((y - center) % spacing !== 0) continue;
+                if (random() > 0.55) continue; // 只画一部分横线
+                
+                for (let x = center - webRadius; x <= center + webRadius; x++) {
+                    if (isInsideCell(x, y) && grid[y][x] === T_EMPTY) {
+                        if (random() > 0.1) grid[y][x] = T_ROAD;
+                    }
+                }
+            }
+
+            // 2. 纵向道路：同理
+            for (let x = center - webRadius; x <= center + webRadius; x++) {
+                const distToCenterX = Math.abs(x - center) / webRadius;
+                let spacing = distToCenterX < 0.4 ? 3 : 4;
+                if ((x - center) % spacing !== 0) continue;
+                if (random() > 0.55) continue;
+                
+                for (let y = center - webRadius; y <= center + webRadius; y++) {
+                    if (isInsideCell(x, y) && grid[y][x] === T_EMPTY) {
+                        if (random() > 0.1) grid[y][x] = T_ROAD;
+                    }
+                }
+            }
+
+            // 3. 增加少量斜向短街
+            for (let i = 0; i < 20; i++) {
+                let sx = center + Math.floor((random() - 0.5) * 2 * webRadius * 0.85);
+                let sy = center + Math.floor((random() - 0.5) * 2 * webRadius * 0.85);
+                if (!isInsideCell(sx, sy)) continue;
+                let angle = random() * Math.PI * 2;
+                let len = 2 + Math.floor(random() * 3);
+                for (let d = 0; d < len; d++) {
+                    let nx = Math.round(sx + Math.cos(angle) * d);
+                    let ny = Math.round(sy + Math.sin(angle) * d);
+                    if (isInsideCell(nx, ny) && grid[ny][nx] === T_EMPTY) {
+                        if (random() > 0.25) grid[ny][nx] = T_ROAD;
+                    }
+                }
+            }
+
+            // 确保中心点有路
+            grid[center][center] = T_ROAD;
+        }
+
+        // --- 树枝状主干道：从核心区边缘向外延伸，连接卫星聚落 ---
+        function generateMainRoads() {
+            const cx = RADIUS;
+            const cy = RADIUS;
+            const webRadius = Math.floor(RADIUS * 0.4);
+            const startRadius = webRadius + 1;
+
+            const numBranches = 8; 
+            for (let b = 0; b < numBranches; b++) {
+                let angle = (b / numBranches) * Math.PI * 2 + (random() - 0.5) * 0.8;
+                let sx = Math.round(cx + Math.cos(angle) * startRadius);
+                let sy = Math.round(cy + Math.sin(angle) * startRadius);
+                if (!isInsideCell(sx, sy)) continue;
+                if (grid[sy][sx] === T_ROAD) {
+                    sx = Math.round(cx + Math.cos(angle) * (startRadius + 2));
+                    sy = Math.round(cy + Math.sin(angle) * (startRadius + 2));
+                    if (!isInsideCell(sx, sy)) continue;
+                }
+                growRoadFrom(sx, sy, angle, 0, 0.15, 14);
+            }
+
+            // 从网状边缘随机取点向外延伸
+            for (let i = 0; i < 10; i++) {
+                let angle = random() * Math.PI * 2;
+                let dist = webRadius + 1 + Math.floor(random() * 3);
+                let sx = Math.round(cx + Math.cos(angle) * dist);
+                let sy = Math.round(cy + Math.sin(angle) * dist);
+                if (!isInsideCell(sx, sy)) continue;
+                if (grid[sy][sx] !== T_EMPTY) continue;
+                let roadAngle = angle + (random() - 0.5) * 0.5;
+                growRoadFrom(sx, sy, roadAngle, 0, 0.12, 10);
+            }
+        }
+
+        function growRoadFrom(x, y, angle, depth, curveAmount, maxDepth) {
+            if (depth > maxDepth) return;
+            let step = 1 + Math.floor(random() * 2);
+            
+            for (let i = 0; i < step; i++) {
+                angle += (random() - 0.5) * curveAmount;
+                let nx = Math.round(x + Math.cos(angle));
+                let ny = Math.round(y + Math.sin(angle));
+
+                if (!isInsideCell(nx, ny)) return;
+                if (grid[ny][nx] === T_ROAD) {
+                    return; 
+                }
+                if (depth > 2 && isTooCrowded(nx, ny, angle)) {
+                    let tryAngle = angle + (random() > 0.5 ? 0.8 : -0.8);
+                    let tx = Math.round(x + Math.cos(tryAngle));
+                    let ty = Math.round(y + Math.sin(tryAngle));
+                    if (isInsideCell(tx, ty) && grid[ty][tx] === T_EMPTY && !isTooCrowded(tx, ty, tryAngle)) {
+                        nx = tx; ny = ty;
+                        angle = tryAngle;
+                    } else {
+                        return;
+                    }
+                }
+
+                grid[ny][nx] = T_ROAD;
+                x = nx;
+                y = ny;
+            }
+
+            if (depth > 3 && depth < 10 && random() < 0.3) {
+                let forkAngle = angle + (random() > 0.5 ? 1 : -1) * (Math.PI / 3 + random() * 0.3);
+                growRoadFrom(x, y, forkAngle, depth + 1, curveAmount * 1.2, maxDepth);
+            }
+
+            if (random() < 0.85) {
+                growRoadFrom(x, y, angle, depth + 1, curveAmount, maxDepth);
+            }
+        }
+
+        // --- 卫星聚落：孤岛式，随机分布在外围，有自己小道路和建筑 ---
+        function generateSatelliteVillages() {
+            const cx = RADIUS;
+            const cy = RADIUS;
+            const webRadius = Math.floor(RADIUS * 0.4);
+            // 聚落数量：8~14 个，保证外围有足够的孤岛感
+            const numVillages = 8 + Math.floor(random() * 7); 
+
+            for (let i = 0; i < numVillages; i++) {
+                // 随机角度和距离，确保在环形区域（距离中心 0.5~0.95 倍半径）
+                let angle = random() * Math.PI * 2;
+                let dist = RADIUS * (0.5 + random() * 0.45); 
+                let vx = Math.floor(cx + Math.cos(angle) * dist);
+                let vy = Math.floor(cy + Math.sin(angle) * dist);
+
+                if (!isInsideCell(vx, vy)) continue;
+                // 避免与中心网状区重叠
+                if (Math.hypot(vx - cx, vy - cy) < webRadius + 2) continue;
+                // 如果该点已经有路，跳过
+                if (grid[vy][vx] === T_ROAD) continue;
+
+                // 聚落核心：生成一小片道路网（十字或随机角度）
+                // 先放一个中心点
+                if (isInsideCell(vx, vy) && grid[vy][vx] === T_EMPTY) {
+                    grid[vy][vx] = T_ROAD;
+                }
+
+                // 生成 2~4 条从中心散开的短道路
+                let roadCount = 2 + Math.floor(random() * 3);
+                for (let r = 0; r < roadCount; r++) {
+                    let angle2 = random() * Math.PI * 2;
+                    let len = 2 + Math.floor(random() * 3);
+                    for (let d = 1; d <= len; d++) {
+                        let rx = Math.round(vx + Math.cos(angle2) * d);
+                        let ry = Math.round(vy + Math.sin(angle2) * d);
+                        if (isInsideCell(rx, ry) && grid[ry][rx] === T_EMPTY) {
+                            if (Math.hypot(rx - cx, ry - cy) < webRadius) continue;
+                            grid[ry][rx] = T_ROAD;
+                        }
+                    }
+                }
+
+                // 在道路周围放置建筑（民居为主，少量高楼）
+                // 收集聚落范围内所有空地
+                let spots = [];
+                let range = 5; // 聚落影响范围半径
+                for (let dy = -range; dy <= range; dy++) {
+                    for (let dx = -range; dx <= range; dx++) {
+                        let bx = vx + dx, by = vy + dy;
+                        if (!isInsideCell(bx, by)) continue;
+                        if (grid[by][bx] !== T_EMPTY) continue;
+                        // 判断附近是否有路
+                        let hasRoad = false;
+                        for (let oy = -1; oy <= 1; oy++) {
+                            for (let ox = -1; ox <= 1; ox++) {
+                                if (grid[by + oy] && grid[by + oy][bx + ox] === T_ROAD) hasRoad = true;
+                            }
+                        }
+                        if (hasRoad) spots.push({x: bx, y: by});
+                    }
+                }
+
+                // 打乱顺序，随机放置建筑
+                spots.sort(() => random() - 0.5);
+
+                // 该聚落放置建筑的数量：4~10 个
+                let buildCount = 4 + Math.floor(random() * 7);
+                let placed = 0;
+                for (const s of spots) {
+                    if (placed >= buildCount) break;
+                    if (grid[s.y][s.x] !== T_EMPTY) continue;
+                    // 检查周围是否已有建筑（保持一点间距，但不要太散）
+                    let crowded = false;
+                    for (let oy = -1; oy <= 1; oy++) {
+                        for (let ox = -1; ox <= 1; ox++) {
+                            if (grid[s.y + oy] && grid[s.y + oy][s.x + ox] >= T_HOUSE) crowded = true;
+                        }
+                    }
+                    if (crowded) continue;
+
+                    // 聚落中高楼概率较低
+                    let isTower = random() < 0.15;
+                    grid[s.y][s.x] = isTower ? T_TOWER : T_HOUSE;
+                    placed++;
+                }
+            }
+        }
+
+        // --- 建筑生成：核心区密度适中偏高，外围自然填充 ---
+        function placeBuildings() {
+            let validSpots = [];
+            for (let y = 1; y < GRID_SIZE - 1; y++) {
+                for (let x = 1; x < GRID_SIZE - 1; x++) {
+                    if (grid[y][x] !== T_EMPTY || !isInsideCell(x, y)) continue;
+                    
+                    let hasRoad = false;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            if (grid[y + dy] && grid[y + dy][x + dx] === T_ROAD) hasRoad = true;
+                        }
+                    }
+                    if (hasRoad) validSpots.push({x, y});
+                }
+            }
+
+            validSpots.sort(() => random() - 0.5);
+
+            const centerX = RADIUS, centerY = RADIUS;
+            const webRadius = Math.floor(RADIUS * 0.4); // 10 格
+
+            for (const spot of validSpots) {
+                const {x, y} = spot;
+                if (grid[y][x] !== T_EMPTY) continue;
+
+                const distToCenterAbs = Math.hypot(x - centerX, y - centerY);
+                const distToCenter = distToCenterAbs / RADIUS;
+                const isCentral = distToCenterAbs < webRadius;
+
+                let bw = 1, bh = 1;
+                // 核心区：建筑密度高，尺寸适中偏大
+                if (isCentral) {
+                    if (distToCenterAbs < webRadius * 0.5 && random() < 0.75) {
+                        bw = 2; bh = 2;
+                    } else if (distToCenterAbs < webRadius * 0.8 && random() < 0.6) {
+                        bw = 2; bh = 1;
+                        if (random() > 0.5) { bw = 1; bh = 2; }
+                    } else {
+                        if (random() < 0.3) { bw = 1; bh = 2; }
+                        else if (random() < 0.4) { bw = 2; bh = 1; }
+                    }
+                } else {
+                    // 外围：正常尺寸，建筑间距稍大
+                    if (random() < 0.15) { bw = 1; bh = 2; }
+                    else if (random() < 0.1) { bw = 2; bh = 1; }
+                }
+
+                let canPlace = true;
+                for (let dy = 0; dy < bh; dy++) {
+                    for (let dx = 0; dx < bw; dx++) {
+                        const nx = x + dx, ny = y + dy;
+                        
+                        if (!isInsideCell(nx, ny) || grid[ny][nx] !== T_EMPTY) {
+                            canPlace = false; break;
+                        }
+                        
+                        // 检查周围是否已有建筑，保持适当间距
+                        for (let oy = -1; oy <= 1; oy++) {
+                            for (let ox = -1; ox <= 1; ox++) {
+                                if (grid[ny + oy] && grid[ny + oy][nx + ox] >= T_HOUSE) {
+                                    canPlace = false; break;
+                                }
+                            }
+                        }
+                        if (!canPlace) break;
+                    }
+                    if (!canPlace) break;
+                }
+
+                if (canPlace) {
+                    // 核心区高楼比例高，外围低
+                    let isTower = false;
+                    if (isCentral) {
+                        if (distToCenterAbs < webRadius * 0.4) {
+                            isTower = random() < 0.85;
+                        } else if (distToCenterAbs < webRadius * 0.7) {
+                            isTower = random() < 0.6;
+                        } else {
+                            isTower = random() < 0.35;
+                        }
+                    } else {
+                        isTower = (distToCenter < 0.5 && random() < 0.25);
+                    }
+                    
+                    for (let dy = 0; dy < bh; dy++) {
+                        for (let dx = 0; dx < bw; dx++) {
+                            grid[y + dy][x + dx] = isTower ? T_TOWER : T_HOUSE;
+                        }
+                    }
+                }
+            }
+
+            // 第二轮：填补核心区剩余空地（提高密度）
+            for (let y = 1; y < GRID_SIZE - 1; y++) {
+                for (let x = 1; x < GRID_SIZE - 1; x++) {
+                    if (grid[y][x] !== T_EMPTY || !isInsideCell(x, y)) continue;
+                    const distToCenterAbs = Math.hypot(x - centerX, y - centerY);
+                    if (distToCenterAbs > webRadius * 1.1) continue;
+
+                    let hasRoad = false;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            if (grid[y + dy] && grid[y + dy][x + dx] === T_ROAD) hasRoad = true;
+                        }
+                    }
+                    if (!hasRoad) continue;
+
+                    let occupiedAround = 0;
+                    for (let dy = -1; dy <= 1; dy++) {
+                        for (let dx = -1; dx <= 1; dx++) {
+                            if (dx === 0 && dy === 0) continue;
+                            if (grid[y + dy] && grid[y + dy][x + dx] >= T_HOUSE) occupiedAround++;
+                        }
+                    }
+                    if (occupiedAround > 5) continue;
+
+                    let fillProb = (distToCenterAbs < webRadius * 0.6) ? 0.8 : 0.5;
+                    if (random() < fillProb) {
+                        let isTower = (distToCenterAbs < webRadius * 0.5) ? (random() < 0.75) : (random() < 0.35);
+                        grid[y][x] = isTower ? T_TOWER : T_HOUSE;
+                    }
+                }
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#76a05c';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            for (let y = 0; y < GRID_SIZE; y++) {
+                for (let x = 0; x < GRID_SIZE; x++) {
+                    const t = grid[y][x];
+                    const px = x * TILE_SIZE;
+                    const py = y * TILE_SIZE;
+
+                    if (t === T_ROAD) {
+                        ctx.fillStyle = '#b4a286';
+                        ctx.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+                    } else if (t === T_HOUSE) {
+                        ctx.fillStyle = 'rgba(0,0,0,0.2)'; 
+                        ctx.fillRect(px + 1, py + 1, TILE_SIZE, TILE_SIZE);
+                        ctx.fillStyle = '#cbd5e0';
+                        ctx.fillRect(px, py, TILE_SIZE - 1, TILE_SIZE - 1);
+                    } else if (t === T_TOWER) {
+                        ctx.fillStyle = 'rgba(0,0,0,0.3)'; 
+                        ctx.fillRect(px + 1, py + 1, TILE_SIZE, TILE_SIZE);
+                        ctx.fillStyle = '#4a5568';
+                        ctx.fillRect(px, py, TILE_SIZE - 1, TILE_SIZE - 1);
+                        ctx.fillStyle = 'rgba(255,255,255,0.2)';
+                        ctx.fillRect(px, py, TILE_SIZE - 1, 2);
+                    }
+                }
+            }
+        }
+
+        function generate() {
+            init();
+            generateCentralWeb();        // 小核心网状道路（稀疏、不完整）
+            generateMainRoads();         // 从核心向外延伸的树枝路
+            generateSatelliteVillages(); // 外围孤岛卫星聚落
+            placeBuildings();            // 核心区密度适中偏高，外围自然填充
+            draw();
+        }
+
+        window.onload = generate;
+    </script>
+</body>
+</html>
