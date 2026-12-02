@@ -239,6 +239,11 @@ select:focus {
     width: 100%;
 }
 
+.pause-actions .icon-glyph {
+    width: 16px;
+    height: 16px;
+}
+
 .start-summary {
     list-style: none;
     margin: calc(16px * var(--site-space, 1)) 0 0;

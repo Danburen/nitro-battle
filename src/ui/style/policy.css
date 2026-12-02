@@ -107,11 +107,6 @@
     animation: policy-clock-spin 2.4s linear infinite;
 }
 
-.policy-clock svg {
-    width: 100%;
-    height: 100%;
-}
-
 @keyframes policy-clock-spin {
     to { transform: rotate(360deg); }
 }

@@ -26,6 +26,11 @@
     background: #30363d;
 }
 
+.tool-btn .icon-glyph {
+    width: 14px;
+    height: 14px;
+}
+
 .hint {
     position: absolute;
     left: 50%;

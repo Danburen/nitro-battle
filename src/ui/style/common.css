@@ -79,6 +79,11 @@
     color: var(--site-fg);
 }
 
+.btn-icon .icon-glyph {
+    width: 16px;
+    height: 16px;
+}
+
 .btn-icon.muted {
     color: var(--red-fg);
 }

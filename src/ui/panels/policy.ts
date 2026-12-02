@@ -4,13 +4,11 @@ import { categoryModifiers, conscriptionProfile, policyTransitionProgress } from
 import { CONSCRIPTION_POLICIES, ECONOMY_POLICIES, OCCUPATION_POLICIES, POLICY_SWITCH_COST, POLICY_SWITCH_DAYS, POLICY_SWITCH_UPKEEP } from "../../game/types/policy.ts";
 import type { PolicyCategory, PolicyModifiers, PolicyTransition } from "../../game/types/policy.ts";
 import { t } from "../../i18n/index.ts";
-import { game, html } from "../../common/text/text.ts";
+import { game, html, iconMaskStyle } from "../../common/text/text.ts";
 import { panelHead, renderPanel } from "../panel.ts";
 import type { PanelView } from "../panel.ts";
 import { tooltipAttrs } from "../../common/dom/tooltip.ts";
 import { gameHtml, scopedTexts, trustedParts } from "../../common/dom/view.ts";
-
-const CLOCK_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.4 2"/></svg>`;
 
 function policyTexts() {
     return scopedTexts("panels.policy.", {
@@ -121,8 +119,8 @@ function chipHtml(
         tip = `${profile.desc}\n${texts.tipStart}`;
     }
     const classes = `policy-chip${active ? " active" : ""}${pending ? " pending" : ""}${locked ? " locked" : ""}`;
-    const clockParts = trustedParts({ icon: CLOCK_ICON });
-    const clock = pending ? html`<span class="policy-clock" aria-hidden="true">${clockParts.icon}</span>` : "";
+    const clockParts = trustedParts({ icon: iconMaskStyle("turn") });
+    const clock = pending ? html`<span class="policy-clock resource-icon" aria-hidden="true" ${clockParts.icon}></span>` : "";
     const parts = trustedParts({
         disabled: locked ? ` aria-disabled="true"` : "",
         tip: tooltipAttrs(profile.name, tip),

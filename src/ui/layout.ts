@@ -18,12 +18,12 @@ const MAP_CELLS_MAX = 3000;
 
 /** Decorative icons for the pause menu; labels stay text-only for i18n/a11y. */
 const PAUSE_ICONS = {
-    resume: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M5 3.2 12.6 8 5 12.8Z"/></svg>`),
-    load: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 4.4h3.6l1.2 1.6h6.8v6.4H2.2Z"/><path d="M8 9v3.2m0 0 1.8-1.8M8 12.2 6.2 10.4"/></svg>`),
-    export: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.4v6.8m0 0 2.2-2.2M8 9.2 5.8 7"/><path d="M2.8 11.2v1.4c0 .5.4.9.9.9h8.6c.5 0 .9-.4.9-.9v-1.4"/></svg>`),
-    settings: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.6v1.5m0 9.8v1.5M1.6 8h1.5m9.8 0h1.5M3.4 3.4l1.1 1.1m7 7 1.1 1.1m0-9.2-1.1 1.1m-7 7-1.1 1.1"/></svg>`),
-    newGame: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2"/><path d="M8 5.2v5.6M5.2 8h5.6"/></svg>`),
-    mainMenu: rawHtml(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 7.2 8 2.6l5.6 4.6v5.4a.8.8 0 0 1-.8.8H3.2a.8.8 0 0 1-.8-.8Z"/><path d="M6.2 13.4V9.4h3.6v4"/></svg>`),
+    resume: rawHtml(`<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("play")}></span>`),
+    load: rawHtml(`<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("folder-open")}></span>`),
+    export: rawHtml(`<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("download")}></span>`),
+    settings: rawHtml(`<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("settings")}></span>`),
+    newGame: rawHtml(`<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("square-plus")}></span>`),
+    mainMenu: rawHtml(`<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("house")}></span>`),
 } as const;
 
 /** Resolved at call time so a locale switch is visible on the next mount. */
@@ -207,6 +207,13 @@ export function mountLayout(app: HTMLElement): void {
         .join("");
     const parts = trustedParts({
         warIcon: iconMaskStyle("war"),
+        homeIcon: iconMaskStyle("house"),
+        pauseIcon: iconMaskStyle("pause"),
+        layersIcon: iconMaskStyle("layers"),
+        provinceLayerIcon: iconMaskStyle("layout-grid"),
+        stateLayerIcon: iconMaskStyle("grid-3x3"),
+        resourceLayerIcon: iconMaskStyle("raw"),
+        fitIcon: iconMaskStyle("maximize"),
         balanceTip: tooltipAttrs(text.newgameBalance, balanceTip()),
         randomModeTip: tooltipAttrs(text.newgameRandomMode, randomModeTip()),
         nationPresets,
@@ -244,13 +251,13 @@ export function mountLayout(app: HTMLElement): void {
                 </div>
                 <div class="top-actions">
                     <button id="btn-home" class="btn btn-icon" title="${text.actionHome}" aria-label="${text.actionHome}">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.2 1.5 6.5V14a.8.8 0 0 0 .8.8h4V10h3.4v4.8h4a.8.8 0 0 0 .8-.8V6.5Z"/></svg>
+                        <span class="icon-glyph" aria-hidden="true" ${parts.homeIcon}></span>
                     </button>
                     <button id="btn-report" class="btn btn-icon" title="${text.actionReport}" aria-label="${text.actionReport}" aria-expanded="false" aria-controls="report-pop"><span class="resource-icon" aria-hidden="true" ${parts.warIcon}></span></button>
                     <button id="btn-help" class="btn btn-icon" title="${text.actionManual}" aria-label="${text.actionManual}">?</button>
                     <button id="btn-sound" class="btn btn-icon" aria-label="${text.actionMute}"></button>
                     <button id="btn-menu" class="btn btn-icon" title="${text.actionPause}" aria-label="${text.actionPause}" aria-expanded="false" aria-controls="pause-overlay">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="0.6"/><rect x="9.5" y="2.5" width="3" height="11" rx="0.6"/></svg>
+                        <span class="icon-glyph" aria-hidden="true" ${parts.pauseIcon}></span>
                     </button>
                     <button id="btn-endturn" class="btn btn-primary">${text.endTurn} <kbd>E</kbd></button>
                     <div class="brief-start-hint hidden" id="brief-start-hint" role="status"></div>
@@ -331,20 +338,20 @@ export function mountLayout(app: HTMLElement): void {
 
             <div class="map-layers" id="map-layers">
                 <button class="map-layers-toggle" data-action="layers-toggle" aria-label="${text.layers}" title="${text.layers}" aria-expanded="true" aria-controls="map-layer-options">
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 4.5 8 2l6 2.5L8 7 2 4.5Z"/><path d="m2 8 6 2.5L14 8M2 11.5 8 14l6-2.5"/></svg>
+                    <span class="icon-glyph" aria-hidden="true" ${parts.layersIcon}></span>
                     <span id="map-layer-name">${text.areaProvince}</span><span id="map-layer-chevron">▾</span>
                 </button>
                 <div class="map-layer-options" id="map-layer-options" role="group" aria-label="${text.mapMode}">
                     <button class="map-layer active" data-action="map-mode" data-mode="province" aria-pressed="true" aria-label="${text.layerProvince}，${text.layerProvinceHint}">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+                        <span class="icon-glyph" aria-hidden="true" ${parts.provinceLayerIcon}></span>
                         <span>${text.layerProvince}</span>
                     </button>
                     <button class="map-layer" data-action="map-mode" data-mode="state" aria-pressed="false" aria-label="${text.layerState}，${text.layerStateHint}">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M2.5 3h11v10h-11z"/><path d="M6 3v10M10 3v10M2.5 7h11"/></svg>
+                        <span class="icon-glyph" aria-hidden="true" ${parts.stateLayerIcon}></span>
                         <span>${text.layerState}</span>
                     </button>
                     <button class="map-layer" data-action="map-mode" data-mode="resource" aria-pressed="false" aria-label="${text.layerResource}，${text.layerResourceHint}">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="m8 1.8 5 4.2-2 7.2H5L3 6l5-4.2Z"/><path d="M3 6h10M5 13l3-7 3 7"/></svg>
+                        <span class="icon-glyph" aria-hidden="true" ${parts.resourceLayerIcon}></span>
                         <span>${text.layerResource}</span>
                     </button>
                 </div>
@@ -355,7 +362,7 @@ export function mountLayout(app: HTMLElement): void {
                     <button id="zoom-in" class="tool-btn" aria-label="${text.zoomIn}">+</button>
                     <button id="zoom-out" class="tool-btn" aria-label="${text.zoomOut}">−</button>
                     <button id="zoom-fit" class="tool-btn" aria-label="${text.zoomFit}">
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+                        <span class="icon-glyph" aria-hidden="true" ${parts.fitIcon}></span>
                     </button>
                 </div>
             </div>

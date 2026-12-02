@@ -1,49 +1,54 @@
-# Nitro Battle · 硝基战役
+# Nitro Battle
 
-零运行时依赖的单机回合制大战略游戏：Voronoi 程序生成大陆，省份即时征兵，省份自动争夺，政策外交、双边共同防御条约与六资源经济。同一份代码跑网页与 Electron 桌面端。
+A single-player, turn-based grand strategy game with zero runtime dependencies. A Voronoi-generated continent is split into provinces and states; you recruit regiments, contest neighbouring states, manage a six-resource economy, and deal with rival AI nations through war, peace, trade and defensive pacts. The same codebase runs in the browser and as an Electron desktop app.
 
-完整架构见 [`.ai/PROJECT.md`](.ai/PROJECT.md)，AI 倾向见 [`docs/ai-tendencies.md`](docs/ai-tendencies.md)。
+## 🎮 What's Nitro Battle
 
-## 网页版
+- **Procedural world** — seeded Voronoi continents with terrain, cities, states and nations. The same seed plus the same actions always produce the same campaign.
+- **State-level warfare** — recruit instantly in provinces, assign legions and launch assaults from adjacent states; battles resolve automatically every day.
+- **Economy and governance** — funds, manpower, industry, political power, raw materials and food, plus province/state construction and policy switches.
+- **Diplomacy** — war goals, peace deals, bilateral defensive pacts, trade agreements, and AI requests.
+- **Five AI tendencies** — rival nations are driven by tunable AI profiles.
+- **Two ways to win** — eliminate every rival, or hold the highest score when the campaign deadline (day 800) arrives.
+
+## 🕹️ How to Play
+
+1. Start a new game: pick a nation, map size and seed.
+2. Each day, spend your resources: recruit regiments into the national reserve, assign them to states, and queue construction or policy changes.
+3. Attack an adjacent enemy state to open a battle; reinforcements join on a dice roll.
+4. Use diplomacy to declare war, propose peace, sign defensive pacts or trade agreements.
+5. Press **End Turn** (or `E` / `Space`) to resolve the day — AI turns, battles, income and construction all advance together.
+6. Win by conquest, or finish day 800 with the highest score (provinces + factories ×3 + regiments ×2 + infrastructure coverage).
+
+The in-game field manual (作战手册) explains the detailed rules. For debugging, open the terminal with `` ` `` — URL flags such as `?debug=1&seed=42&cells=600&nations=4&nation=0` skip the menu and start a seeded game.
+
+## 🛠️ How to Build
+
+Requires Node.js 24+.
 
 ```bash
 npm install
-npm run dev        # http://127.0.0.1:5000
-npm run build      # → dist/（相对路径产物，可静态托管）
-npm run preview    # 预览 dist/
-```
 
-## 桌面版（Electron）
+# Web
+npm run dev        # dev server at http://127.0.0.1:5000
+npm run build      # production build → dist/
+npm run preview    # preview dist/
 
-```bash
-npm run electron:dev     # Vite dev server + Electron，带热更新
-npm run electron:start   # 构建后用 Electron 加载 dist/
-npm run electron:build   # 打安装包 → release/（Windows NSIS / macOS dmg / Linux AppImage）
-```
+# Desktop (Electron)
+npm run electron:dev     # Vite dev server + Electron with hot reload
+npm run electron:start   # build, then run Electron against dist/
+npm run electron:build   # package installers → release/ (NSIS / dmg / AppImage)
 
-- 渲染进程零 Node 能力（`contextIsolation` + `sandbox`），桌面能力只经 preload 暴露的 `window.nitro`，浏览器版行为不变。
-- 页面走自定义 `app://nitro/` 协议（`file://` 下 ESM 会被 CORS 拦、`localStorage` 为 opaque origin）。
-- 下载慢时设镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，打包再加 `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。
-- 应用图标当前为 Electron 默认图标，放到 `build/icon.ico`（Windows）/ `build/icon.icns`（macOS）即可替换。
-
-## 检查
-
-```bash
-npm run typecheck   # tsc -b（浏览器侧 + 脚本/测试/桌面侧）
+# Checks
+npm run typecheck
 npm run lint
-npm test            # node --test src/tests/*-regression.ts
+npm test                 # node --test src/tests/*-regression.ts
 ```
 
-日常验证优先用 Playwright 做可视化检查；提交前按序跑 typecheck → lint → test → build。
+Architecture notes live in [`.ai/PROJECT.md`](.ai/PROJECT.md); AI tendencies are documented in [`docs/ai-tendencies.md`](docs/ai-tendencies.md).
 
-## 图标来源
+## 📜 License
 
-`public/assets/icons/` 下的单色 SVG 均取自 [Lucide](https://lucide.dev/)（`lucide-static` v1.79.0），采用 **ISC 许可证**，可免费商用、无需署名；每个文件顶部保留了原始 `@license` 注释。界面通过 CSS mask 渲染，颜色继承 `currentColor`；地图上的资源图标另经 canvas 绘制。建筑与定位图标同样来自 Lucide。若需署名，可标注「Icons by Lucide (ISC)」。
+[MIT](LICENSE) © 2026 Cong Huang.
 
-地图容量标签上的「工 / 农 / 基 / 政 / 补 / 防」为纯文本单字，不是 emoji，不涉及图标授权。
-
-## 其他
-
-```bash
-npm run gen:names   # 地名池生成脚本：node scripts/gen-names.ts --seed 42 --count 8
-```
+UI icons under `public/assets/icons/` come from [Lucide](https://lucide.dev/) (`lucide-static` v1.79.0) and are licensed under **ISC**; every SVG keeps its original `@license` header. Nation flag emblems under `public/assets/flags/` are original monochrome artwork drawn for this project.

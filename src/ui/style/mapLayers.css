@@ -49,7 +49,10 @@
     font-size: calc(11px * var(--site-type, 1));
     cursor: pointer;
 }
-.map-layer svg { flex: none; }
+.map-layer svg,
+.map-layer .icon-glyph { flex: none; }
+.map-layer .icon-glyph,
+.map-layers-toggle .icon-glyph { width: 16px; height: 16px; }
 .map-layer span { white-space: nowrap; }
 .map-layer.active { border-color: var(--site-accent); background: color-mix(in srgb, var(--site-accent) 20%, var(--site-bg)); }
 .map-layer:focus-visible, .map-layers-toggle:focus-visible { outline: 2px solid var(--site-accent); outline-offset: -3px; }

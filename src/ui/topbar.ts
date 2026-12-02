@@ -10,14 +10,14 @@ import { DAYS_PER_SEASON } from "../game/types/world.ts";
 import { t } from "../i18n/index.ts";
 import type { MessageKey } from "../i18n/index.ts";
 import { nationOverviewBody, nationStats } from "./nation-info.ts";
-import { compactNumber, peopleCount, gameText, setGameHtml, setGameText, signedCompact, game } from "../common/text/text.ts";
+import { compactNumber, iconMaskStyle, peopleCount, gameText, setGameHtml, setGameText, signedCompact, game } from "../common/text/text.ts";
 import type { TextKey } from "../common/text/text.ts";
 import { nationFlagHtmlFor } from "./flags.ts";
 import { renderUiView } from "../common/dom/view.ts";
 import { modifierBlock, traceLines } from "./modifierLines.ts";
 
-const SOUND_ON_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 4.5 4.5H2a.5.5 0 0 0-.5.5v6a.5.5 0 0 0 .5.5h2.5L8 14.5a.5.5 0 0 0 .8-.4V1.9a.5.5 0 0 0-.8-.4Z"/><path d="M10.5 5a3.5 3.5 0 0 1 0 6" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/><path d="M12.3 3a6 6 0 0 1 0 10" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>`;
-const SOUND_OFF_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1.5 4.5 4.5H2a.5.5 0 0 0-.5.5v6a.5.5 0 0 0 .5.5h2.5L8 14.5a.5.5 0 0 0 .8-.4V1.9a.5.5 0 0 0-.8-.4Z"/><path d="m10.5 6 4 4m0-4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+const SOUND_ON_ICON = `<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("volume-2")}></span>`;
+const SOUND_OFF_ICON = `<span class="icon-glyph" aria-hidden="true" ${iconMaskStyle("volume-x")}></span>`;
 
 const SEASON_KEYS: readonly MessageKey[] = [
     "ui.season.spring", "ui.season.summer", "ui.season.autumn", "ui.season.winter",
