@@ -4,6 +4,11 @@ English | [中文](docs/README-zh.md)
 
 A single-player, turn-based grand strategy game with zero runtime dependencies. A Voronoi-generated continent is split into provinces and states; you recruit regiments, contest neighbouring states, manage a six-resource economy, and deal with rival AI nations through war, peace, trade and defensive pacts. The same codebase runs in the browser and as an Electron desktop app.
 
+<img width="500" height="450" alt="image" src="https://github.com/user-attachments/assets/d99d9ad3-0851-486e-9f95-c28568cfc769" />
+
+<img width="500" height="400" alt="image" src="https://github.com/user-attachments/assets/12027ad8-75fb-4c46-9d22-9af9248384cf" />
+
+
 ## 🎮 What's Nitro Battle
 
 - **Procedural world** — seeded Voronoi continents with terrain, cities, states and nations. The same seed plus the same actions always produce the same campaign.
