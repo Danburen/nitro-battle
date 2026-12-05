@@ -1,4 +1,4 @@
-name: Build & Deploy
+name: Build & Deploy (Pages + Docker pkg)
 
 on:
   push:
@@ -9,14 +9,18 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  packages: write
 
 concurrency:
-  group: pages
+  group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  REGISTRY: ghcr.io
+
 jobs:
-  build:
-    name: Build
+  build-pages:
+    name: Build (Pages)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -32,6 +36,7 @@ jobs:
         run: npm ci
 
       # `npm run build` runs `tsc -b` first, so type errors fail the build.
+      # 默认 base="./"（vite.config.ts），适配 GitHub Pages 项目站相对路径。
       - name: Build
         run: npm run build
 
@@ -43,9 +48,9 @@ jobs:
         with:
           path: dist
 
-  deploy:
-    name: Deploy
-    needs: build
+  deploy-pages:
+    name: Deploy (Pages)
+    needs: build-pages
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -54,3 +59,51 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+  docker-image:
+    name: Build & Push (Docker pkg)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # GHCR 仓库名必须小写；github.repository 可能包含大写。
+      - id: meta
+        run: echo "repo=${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Resolve VITE_BASE
+        id: cfg
+        run: echo "vite_base=${VITE_BASE:-/play/demo/nitro-battle/}" >> "$GITHUB_OUTPUT"
+        env:
+          VITE_BASE: ${{ vars.VITE_BASE }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.repo }}:latest
+            ${{ env.REGISTRY }}/${{ steps.meta.outputs.repo }}:${{ github.sha }}
+          # Vite base 为构建期写入；必须与实际挂载路径一致（默认 /play/demo/nitro-battle/）。
+          # Pages 部署使用默认 "./"（上面的 build-pages job），两者互不影响。
+          build-args: |
+            VITE_BASE=${{ steps.cfg.outputs.vite_base }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        run: |
+          {
+            echo "### nitro-battle static image"
+            echo "- \`${{ env.REGISTRY }}/${{ steps.meta.outputs.repo }}:latest\`"
+            echo "- \`${{ env.REGISTRY }}/${{ steps.meta.outputs.repo }}:${{ github.sha }}\`"
+            echo "- base: \`${{ steps.cfg.outputs.vite_base }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

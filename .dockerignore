@@ -1,0 +1,14 @@
+.git
+.github
+.agents
+.ai
+.idea
+.playwright-mcp
+.codegraph
+node_modules
+dist
+release
+docs
+*.log
+npm-debug.log*
+.DS_Store

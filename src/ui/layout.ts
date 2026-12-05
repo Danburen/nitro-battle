@@ -527,6 +527,9 @@ export function mountLayout(app: HTMLElement): void {
     <div class="overlay hidden" id="battlefield-overlay" aria-label="${text.battleTitle}"></div>
     <div class="overlay hidden" id="guide-overlay"></div>
     <div class="overlay hidden" id="end-overlay"></div>
-    <input id="save-file-input" class="hidden" type="file" accept=".json,application/json" aria-label="${text.settingsImport}" />`,
+    <input id="save-file-input" class="hidden" type="file" accept=".json,application/json" aria-label="${text.settingsImport}" />
+    <div class="demo-disclaimer" role="note" aria-label="项目声明">
+        <strong>学习 / 展示用途</strong>本项目仅供学习与展示，请勿公开传播或用于商业用途。访问即表示理解并同意此限制。
+    </div>`,
     });
 }
