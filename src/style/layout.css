@@ -105,36 +105,24 @@
     position: relative;
 }
 
-/* Learning/demo disclaimer — always visible, non-intrusive. */
+/* Demo disclaimer: always visible (home + in-game), bottom-left, small and non-blocking. */
 .demo-disclaimer {
   position: fixed;
-  left: 12px;
-  bottom: 12px;
-  z-index: 1200;
-  max-width: min(420px, calc(100vw - 24px));
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 200, 80, 0.35);
-  background: rgba(20, 18, 12, 0.78);
-  color: #f3d9a6;
-  font-size: 12px;
-  line-height: 1.5;
+  left: 8px;
+  bottom: 6px;
+  z-index: 300;
+  margin: 0;
+  max-width: min(560px, calc(100vw - 16px));
+  color: rgba(200, 200, 200, 0.72);
+  font-size: 10px;
+  line-height: 1.4;
   letter-spacing: 0.2px;
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   pointer-events: none;
+  user-select: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
 .demo-disclaimer strong {
-  color: #ffd37a;
-  font-weight: 700;
+  color: inherit;
+  font-weight: 600;
   margin-right: 4px;
-}
-@media (max-width: 640px) {
-  .demo-disclaimer {
-    left: 8px;
-    bottom: 8px;
-    font-size: 11px;
-    padding: 7px 10px;
-  }
 }
